@@ -301,4 +301,11 @@ public class DiffTests
     [Fact]
     public void Clean_defuses_mentions_but_leaves_code() =>
         Assert.Equal("hi @\u200bbob `@Component` a@b.co\n```\n@x\n``` &lt;!--", ReviewComment.Clean("hi @bob `@Component` a@b.co\n```\n@x\n``` <!--"));
+
+    [Theory]
+    [InlineData("![x](https://evil.test/?q=code)", "!\\[x](https://evil.test/?q=code)")]
+    [InlineData("a <IMG src='//evil.test'> b", "a &lt;IMG src='//evil.test'> b")]
+    [InlineData("\\` ![x](https://evil.test) \\`", "\\` !\u200b[x](https://evil.test) \\`")] // Escaped backticks are not code to GitHub.
+    [InlineData("`vec![1]` and `List<int>` and 1 < 2", "`vec![1]` and `List<int>` and 1 < 2")]
+    public void Comments_cannot_load_images(string text, string expected) => Assert.Equal(expected, ReviewComment.Clean(text));
 }

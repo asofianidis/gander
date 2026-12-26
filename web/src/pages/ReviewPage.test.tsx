@@ -8,7 +8,7 @@ import { ReviewPage } from './ReviewPage'
 
 const finding: Finding = {
   id: 5, path: 'src/app.cs', startLine: null, line: 4, severity: 'critical', category: 'bug', title: 'Null deref', body: 'Crashes when `x` is null.',
-  suggestion: null, commentUrl: null, thumbsUp: 0, thumbsDown: 0, state: 'open', fixedInSha: null,
+  suggestion: null, commentUrl: null, thumbsUp: 0, thumbsDown: 0, state: 'open', fixedInSha: null, replyError: null,
 }
 
 function show(review: Partial<ReviewItem>, detail: Partial<ReviewDetail> = {}, user = admin) {
@@ -42,6 +42,13 @@ test('a finding can be dismissed', async () => {
   const writes = show({}, { findings: [finding] })
   await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
   expect(writes).toEqual([{ method: 'PUT', path: '/findings/5/state', body: { state: 'dismissed' } }])
+})
+
+test('a reply that got no answer is shown and can be tried again', async () => {
+  const writes = show({}, { findings: [{ ...finding, replyError: 'Out of quota.' }] })
+  expect(await screen.findByText(/got no answer. Out of quota./)).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Answer again' }))
+  expect(writes[0]).toMatchObject({ method: 'POST', path: '/findings/5/reply' })
 })
 
 test('people who may not run reviews get no buttons for it', async () => {

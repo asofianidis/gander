@@ -54,11 +54,19 @@ public class ReplyWorker(IServiceScopeFactory scopes, ReplySignal signal, IConfi
                     continue;
                 }
                 reply.Error = e is AiException or GitHubException or UserFacingException ? e.Message : "Something went wrong inside Gander. The server log has the details.";
+                await ApologizeAsync(scope.ServiceProvider.GetRequiredService<GitHubClient>(), reply, ct);
                 break;
             }
         }
         reply.Done = true;
         await db.SaveChangesAsync(CancellationToken.None);
         return true;
+    }
+
+    /// <summary>Whoever asked should not have to wait for an answer that will not come. Admins can read the reason in the app.</summary>
+    private async Task ApologizeAsync(GitHubClient github, ThreadReply reply, CancellationToken ct)
+    {
+        try { await github.ReactToReviewCommentAsync(reply.Finding.Review.Repository, reply.GitHubCommentId, "confused", ct); }
+        catch (Exception e) when (e is GitHubException or HttpRequestException or UserFacingException or OperationCanceledException) { log.LogWarning(e, "Could not react to a reply"); }
     }
 }

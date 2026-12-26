@@ -3,6 +3,7 @@ using Gander.Api.Auth;
 using Gander.Api.Data;
 using Gander.Api.GitHub;
 using Gander.Api.Infrastructure;
+using Gander.Api.Replies;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gander.Api.Reviews;
@@ -16,7 +17,7 @@ public record ReviewListItem(
 public record FindingDto(
     int Id, string Path, int? StartLine, int? Line, Severity Severity, FindingCategory Category, string Title, string Body,
     string? Suggestion, string? CommentUrl, int ThumbsUp, int ThumbsDown,
-    FindingState State, string? FixedInSha);
+    FindingState State, string? FixedInSha, string? ReplyError);
 public record FindingStateRequest(FindingState State);
 public record ReviewDetail(
     ReviewListItem Review, string? Summary, string? Error, string? Warning, int Additions, int Deletions, int FilesReviewed, int FilesSkipped, List<SkippedFile> SkippedFiles,
@@ -56,12 +57,12 @@ public static class ReviewEndpoints
 
         api.MapGet("/reviews/{id:int}", async (int id, GanderDb db, Access access) =>
         {
-            var r = await access.Reviews.AsNoTracking().Include(x => x.Prompt).Include(x => x.Findings).SingleOrDefaultAsync(x => x.Id == id)
+            var r = await access.Reviews.AsNoTracking().Include(x => x.Prompt).Include(x => x.Findings).ThenInclude(f => f.Replies).SingleOrDefaultAsync(x => x.Id == id)
                 ?? throw UserFacingException.NotFound("Review");
             var samePull = await db.Reviews.AsNoTracking().Where(x => x.RepositoryId == r.RepositoryId && x.PrNumber == r.PrNumber && x.ComparisonId == null)
                 .OrderByDescending(x => x.Id).Take(50).Select(ListItem).ToListAsync();
             var item = samePull.SingleOrDefault(x => x.Id == id) ?? await db.Reviews.Where(x => x.Id == id).Select(ListItem).SingleAsync();
-            var earlier = r.DryRun ? [] : await db.Findings.AsNoTracking().Where(f => f.Review.RepositoryId == r.RepositoryId && f.Review.PrNumber == r.PrNumber
+            var earlier = r.DryRun ? [] : await db.Findings.AsNoTracking().Include(f => f.Replies).Where(f => f.Review.RepositoryId == r.RepositoryId && f.Review.PrNumber == r.PrNumber
                     && !f.Review.DryRun && f.Review.Status == ReviewStatus.Completed && f.Review.TextRemovedAt == null && f.ReviewId < id && f.State == FindingState.Open)
                 .OrderByDescending(f => f.Severity).ThenBy(f => f.Path).Take(100).ToListAsync();
             return new ReviewDetail(item, r.Summary, r.Error, r.Warning, r.Additions, r.Deletions, r.FilesReviewed, r.FilesSkipped, SkippedFile.Parse(r.SkippedFiles),
@@ -115,6 +116,18 @@ public static class ReviewEndpoints
             return Results.NoContent();
         }).WithMetadata(new ReviewersAllowed());
 
+        api.MapPost("/findings/{id:int}/reply", async (int id, GanderDb db, ReplySignal replies, Access access, CancellationToken ct) =>
+        {
+            var last = await db.ThreadReplies.Include(r => r.Finding.Review).Where(r => r.FindingId == id).OrderByDescending(r => r.Id).FirstOrDefaultAsync(ct);
+            if (last is null) throw UserFacingException.NotFound("Reply");
+            await access.RequireReviewAsync(last.Finding.ReviewId, ct);
+            if (last.Error is null || last.Finding.Review.TextRemovedAt is not null) throw new UserFacingException("There is nothing to try again.", 409);
+            (last.Done, last.Error) = (false, null);
+            await db.SaveChangesAsync(ct);
+            replies.Set();
+            return Results.NoContent();
+        }).WithMetadata(new ReviewersAllowed());
+
         api.MapGet("/settings", async (GanderDb db, SpendBudget budget, CancellationToken ct) =>
         {
             var s = await db.Settings.AsNoTracking().SingleAsync();
@@ -139,7 +152,8 @@ public static class ReviewEndpoints
 
     private static FindingDto ToDto(Finding f, string prUrl) => new(
         f.Id, f.Path, f.StartLine, f.Line, f.Severity, f.Category, f.Title, f.Body, f.Suggestion,
-        f.GitHubCommentId is { } c ? $"{prUrl}#discussion_r{c}" : null, f.ThumbsUp, f.ThumbsDown, f.State, f.FixedInSha);
+        f.GitHubCommentId is { } c ? $"{prUrl}#discussion_r{c}" : null, f.ThumbsUp, f.ThumbsDown, f.State, f.FixedInSha,
+        f.Replies.MaxBy(r => r.Id)?.Error);
 
     // Query string binding is case-sensitive for enums, but the rest of the API uses camelCase names.
     private static T? ParseEnum<T>(string? value) where T : struct, Enum =>

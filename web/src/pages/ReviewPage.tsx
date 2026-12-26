@@ -151,6 +151,10 @@ function FindingCard({ finding: f, canEdit = true }: { finding: Finding; canEdit
     mutationFn: (state: FindingState) => api.put(`/findings/${f.id}/state`, { state }),
     onSuccess: () => client.invalidateQueries({ queryKey: ['reviews'] }),
   })
+  const retry = useMutation({
+    mutationFn: () => api.post(`/findings/${f.id}/reply`),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['reviews'] }),
+  })
   const lines = f.line === null ? '' : f.startLine ? `:${f.startLine}-${f.line}` : `:${f.line}`
   return (
     <Card>
@@ -174,6 +178,12 @@ function FindingCard({ finding: f, canEdit = true }: { finding: Finding; canEdit
           {f.commentUrl && <a href={f.commentUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-link hover:underline">Comment on GitHub <ExternalLink className="size-3" aria-hidden /></a>}
           {f.thumbsUp > 0 && <span className="inline-flex items-center gap-1"><ThumbsUp className="size-3.5" aria-label="Thumbs up" />{f.thumbsUp}</span>}
           {f.thumbsDown > 0 && <span className="inline-flex items-center gap-1"><ThumbsDown className="size-3.5" aria-label="Thumbs down" />{f.thumbsDown}</span>}
+        </div>
+      )}
+      {f.replyError && (
+        <div className="mt-4 space-y-2">
+          <ErrorNote error={retry.error ?? `Somebody replied on GitHub and got no answer. ${f.replyError}`} />
+          {canReview && <Button pending={retry.isPending} onClick={() => retry.mutate()}>Answer again</Button>}
         </div>
       )}
       {canReview && canEdit && (

@@ -74,14 +74,17 @@ public static partial class ReviewComment
     }
 
     /// <summary>
-    /// Stops model output from pinging people or hiding text in HTML comments. Code is left alone, because
-    /// GitHub does not process it and an at sign there is usually a decorator.
+    /// Stops model output from pinging people, hiding text in HTML, or loading images from other servers, which could
+    /// carry code along in their address. Code is left alone, because GitHub does not process it and an at sign there
+    /// is usually a decorator.
     /// </summary>
     public static string Clean(string markdown) => CodeOrSpecial().Replace(markdown, m => m.Value switch
     {
         "@" => "@\u200b",
-        "<!--" => "&lt;!--",
-        _ => m.Value,
+        "<" => "&lt;",
+        "![" => "!\\[",
+        // GitHub may see code where this does not, or the other way round, so anything there that could load an image is broken up too.
+        _ => RemoteImage().Replace(m.Value, i => i.Value.Insert(1, "\u200b")),
     });
 
     public static string ShortSha(Review review) => Short(review.HeadSha);
@@ -93,8 +96,11 @@ public static partial class ReviewComment
 
     private static string Count(int n, string noun) => $"{n} {noun}{(n == 1 ? "" : "s")}";
 
-    [GeneratedRegex(@"```.*?(?:```|\z)|`[^`\n]*`|(?<!\w)@(?=\w)|<!--", RegexOptions.Singleline)]
+    [GeneratedRegex(@"```.*?(?:```|\z)|`[^`\n]*`|(?<!\w)@(?=\w)|<(?=[a-zA-Z/!?])|!\[", RegexOptions.Singleline)]
     private static partial Regex CodeOrSpecial();
+
+    [GeneratedRegex(@"!\[(?=.*//)|<(?=(?:img|image|picture|source|video|audio|svg|iframe|input)\b.*//)", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
+    private static partial Regex RemoteImage();
 
     [GeneratedRegex("`+")]
     private static partial Regex Backticks();
