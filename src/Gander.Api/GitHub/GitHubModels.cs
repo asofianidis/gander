@@ -24,6 +24,7 @@ public record GhFile(string Filename, string Status, int Additions, int Deletion
 public record GhReviewComment(string Path, int Line, string Side, string Body, int? StartLine, string? StartSide);
 public record GhCreateReview(string CommitId, string Body, string Event, List<GhReviewComment> Comments);
 public record GhCreatedReview(long Id);
+public record GhPostedReview(long Id, string? Body);
 public record GhReactions([property: System.Text.Json.Serialization.JsonPropertyName("+1")] int PlusOne,
     [property: System.Text.Json.Serialization.JsonPropertyName("-1")] int MinusOne);
 public record GhPostedComment(long Id, string Body, GhReactions? Reactions);

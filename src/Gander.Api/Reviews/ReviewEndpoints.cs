@@ -16,9 +16,9 @@ public record FindingDto(
     int Id, string Path, int? StartLine, int? Line, Severity Severity, FindingCategory Category, string Title, string Body,
     string? Suggestion, string? CommentUrl, int ThumbsUp, int ThumbsDown);
 public record ReviewDetail(
-    ReviewListItem Review, string? Summary, string? Error, int Additions, int Deletions, int FilesReviewed, int FilesSkipped,
+    ReviewListItem Review, string? Summary, string? Error, int Additions, int Deletions, int FilesReviewed, int FilesSkipped, List<SkippedFile> SkippedFiles,
     int? PromptId, string? PromptName, int? PromptVersion, ProviderKind? ProviderKind, long InputTokens, long OutputTokens,
-    List<FindingDto> Findings, List<ReviewListItem> OtherReviews);
+    int Attempts, DateTime? NextAttemptAt, List<FindingDto> Findings, List<ReviewListItem> OtherReviews);
 
 public record SettingsDto(string? PublicUrl, bool PollingEnabled, int PollIntervalMinutes);
 
@@ -57,8 +57,8 @@ public static class ReviewEndpoints
             var samePull = await db.Reviews.AsNoTracking().Where(x => x.RepositoryId == r.RepositoryId && x.PrNumber == r.PrNumber)
                 .OrderByDescending(x => x.Id).Take(50).Select(ListItem).ToListAsync();
             var item = samePull.SingleOrDefault(x => x.Id == id) ?? await db.Reviews.Where(x => x.Id == id).Select(ListItem).SingleAsync();
-            return new ReviewDetail(item, r.Summary, r.Error, r.Additions, r.Deletions, r.FilesReviewed, r.FilesSkipped,
-                r.PromptId, r.Prompt?.Name, r.PromptVersion, r.ProviderKind, r.InputTokens, r.OutputTokens,
+            return new ReviewDetail(item, r.Summary, r.Error, r.Additions, r.Deletions, r.FilesReviewed, r.FilesSkipped, SkippedFile.Parse(r.SkippedFiles),
+                r.PromptId, r.Prompt?.Name, r.PromptVersion, r.ProviderKind, r.InputTokens, r.OutputTokens, r.Attempts, r.NextAttemptAt,
                 r.Findings.OrderByDescending(f => f.Severity).ThenBy(f => f.Path).ThenBy(f => f.Line).Select(f => new FindingDto(
                     f.Id, f.Path, f.StartLine, f.Line, f.Severity, f.Category, f.Title, f.Body, f.Suggestion,
                     f.GitHubCommentId is { } c ? $"{r.PrUrl}#discussion_r{c}" : null, f.ThumbsUp, f.ThumbsDown)).ToList(),

@@ -6,6 +6,8 @@ export type Risk = 'low' | 'medium' | 'high'
 export type ReviewStatus = 'queued' | 'running' | 'completed' | 'failed' | 'superseded'
 export type ReviewTrigger = 'opened' | 'push' | 'command' | 'manual'
 
+export type SkipReason = 'ignored' | 'noText' | 'tooLarge' | 'overLimit' | 'failed'
+
 export interface User {
   id: number
   email: string
@@ -167,12 +169,15 @@ export interface ReviewDetail {
   deletions: number
   filesReviewed: number
   filesSkipped: number
+  skippedFiles: { reason: SkipReason; path: string }[]
   promptId: number | null
   promptName: string | null
   promptVersion: number | null
   providerKind: ProviderKind | null
   inputTokens: number
   outputTokens: number
+  attempts: number
+  nextAttemptAt: string | null
   findings: Finding[]
   otherReviews: ReviewItem[]
 }

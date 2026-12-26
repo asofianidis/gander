@@ -158,6 +158,9 @@ public class Review
     public int FilesReviewed { get; set; }
     public int FilesSkipped { get; set; }
 
+    /// <summary>One "reason, tab, path" line for each file left out. See <see cref="Reviews.SkippedFile"/>.</summary>
+    public string SkippedFiles { get; set; } = "";
+
     public ReviewTrigger Trigger { get; set; }
     public ReviewStatus Status { get; set; }
 
@@ -182,6 +185,15 @@ public class Review
 
     /// <summary>Null when no price is configured for the model.</summary>
     public double? CostUsd { get; set; }
+
+    /// <summary>How many times a worker has picked this up.</summary>
+    public int Attempts { get; set; }
+
+    /// <summary>Set while waiting to try again after a temporary failure.</summary>
+    public DateTime? NextAttemptAt { get; set; }
+
+    /// <summary>Model replies already paid for, as JSON keyed by request hash, so another attempt can pick up where this one stopped.</summary>
+    public string? Checkpoint { get; set; }
 
     public DateTime QueuedAt { get; set; } = DateTime.UtcNow;
     public DateTime? StartedAt { get; set; }

@@ -30,6 +30,7 @@ public class GanderFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("DataDir", _dir);
+        builder.UseSetting("RetryDelaySeconds", "0");
         if (SetupToken is not null) builder.UseSetting("SetupToken", SetupToken);
         builder.ConfigureServices(services =>
         {

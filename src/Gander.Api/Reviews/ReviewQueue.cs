@@ -30,8 +30,10 @@ public class ReviewQueue(GanderDb db, ReviewSignal signal)
         try
         {
             var earlier = await db.Reviews.Where(r => r.RepositoryId == repo.Id && r.PrNumber == pull.Number && !r.DryRun)
-                .Select(r => r.HeadSha).ToListAsync(ct);
-            if (earlier.Contains(pull.Head.Sha) || (earlier.Count > 0 && !repo.ReviewOnPush)) return null;
+                .Select(r => new { r.HeadSha, r.Status }).ToListAsync(ct);
+            if (earlier.Any(r => r.HeadSha == pull.Head.Sha)) return null;
+            // A failed review left nothing behind, so the pull request still needs its first one.
+            if (!repo.ReviewOnPush && earlier.Any(r => r.Status != ReviewStatus.Failed)) return null;
             return await AddAsync(repo, pull, earlier.Count > 0 ? ReviewTrigger.Push : ReviewTrigger.Opened, false, null, ct);
         }
         finally

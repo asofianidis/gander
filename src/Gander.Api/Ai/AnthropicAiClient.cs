@@ -104,8 +104,12 @@ public class AnthropicAiClient : IAiClient
         try { return await action(); }
         catch (AnthropicUnauthorizedException e) { throw new AiException("Anthropic rejected the API key.", e); }
         catch (AnthropicNotFoundException e) { throw new AiException("Anthropic does not recognize that model.", e); }
-        catch (AnthropicRateLimitException e) { throw new AiException("Anthropic rate limit reached. Retry in a few minutes.", e); }
-        catch (AnthropicApiException e) { throw new AiException($"Anthropic returned an error: {e.Message}", e); }
+        catch (AnthropicRateLimitException e) { throw new AiException("Anthropic rate limit reached. Retry in a few minutes.", e, transient: true); }
+        catch (AnthropicApiException e) { throw new AiException($"Anthropic returned an error: {e.Message}", e, AiException.IsTransientStatus((int)e.StatusCode)); }
+        catch (Exception e) when (e is AnthropicIOException or AnthropicSseException)
+        {
+            throw new AiException($"The connection to Anthropic failed: {e.Message}", e, transient: true);
+        }
         catch (AnthropicException e) { throw new AiException($"Could not get a reply from Anthropic: {e.Message}", e); }
     }
 }

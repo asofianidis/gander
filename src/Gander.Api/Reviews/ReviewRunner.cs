@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Gander.Api.Ai;
 using Gander.Api.Data;
@@ -9,12 +11,14 @@ using Microsoft.EntityFrameworkCore;
 namespace Gander.Api.Reviews;
 
 /// <summary>Runs one review from start to finish.</summary>
-public class ReviewRunner(GanderDb db, GitHubClient github, IAiClientFactory ai, SecretProtector secrets, ILogger<ReviewRunner> log)
+public class ReviewRunner(
+    GanderDb db, GitHubClient github, IAiClientFactory ai, SecretProtector secrets, ReviewSignal signal, IConfiguration config, ILogger<ReviewRunner> log)
 {
     // Roughly 60-80K tokens. Models find more in a few focused passes than in one enormous one.
     private const int MaxCharsPerCall = 240_000;
     private const int MaxCalls = 8;
     private const int MaxContextChars = 60_000;
+    private const int MaxAttempts = 4;
 
     public async Task RunAsync(int reviewId, CancellationToken ct)
     {
@@ -29,15 +33,58 @@ public class ReviewRunner(GanderDb db, GitHubClient github, IAiClientFactory ai,
         }
         catch (Exception e)
         {
+            review.Error = e switch
+            {
+                AiException or GitHubException or UserFacingException => e.Message,
+                HttpRequestException => "Could not reach GitHub.",
+                OperationCanceledException => "The request timed out.",
+                _ => "Something went wrong inside Gander. The server log has the details.",
+            };
+            if (IsTransient(e) && review.Attempts < MaxAttempts)
+            {
+                // By default after 1, 4 and 16 minutes.
+                var delay = TimeSpan.FromSeconds(config.GetValue("RetryDelaySeconds", 60) * Math.Pow(4, review.Attempts - 1));
+                log.LogWarning(e, "Review {ReviewId} failed on attempt {Attempt}, trying again in {Delay}", reviewId, review.Attempts, delay);
+                (review.Status, review.NextAttemptAt) = (ReviewStatus.Queued, DateTime.UtcNow + delay);
+                await db.SaveChangesAsync(CancellationToken.None);
+                signal.Set();
+                return;
+            }
             log.LogError(e, "Review {ReviewId} failed", reviewId);
             review.Status = ReviewStatus.Failed;
-            review.Error = e is AiException or GitHubException or UserFacingException
-                ? e.Message
-                : "Something went wrong inside Gander. The server log has the details.";
         }
 
+        if (review.Status != ReviewStatus.Failed) review.Error = null;
+        review.Checkpoint = null;
         review.CompletedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(CancellationToken.None);
+        if (review.Status == ReviewStatus.Failed) await ReportFailureAsync(review, ct);
+    }
+
+    private static bool IsTransient(Exception e) =>
+        e is AiException { Transient: true } or GitHubException { Transient: true } or HttpRequestException or OperationCanceledException;
+
+    /// <summary>Says on the pull request that the review failed, so silence is not mistaken for approval.</summary>
+    private async Task ReportFailureAsync(Review review, CancellationToken ct)
+    {
+        // Whoever starts a review in the app sees the result there.
+        if (review.DryRun || review.Trigger == ReviewTrigger.Manual) return;
+        try
+        {
+            var previous = await db.Reviews.Where(r => r.RepositoryId == review.RepositoryId && r.PrNumber == review.PrNumber && !r.DryRun && r.Id < review.Id)
+                .OrderByDescending(r => r.Id).Select(r => (ReviewStatus?)r.Status).FirstOrDefaultAsync(ct);
+            if (previous == ReviewStatus.Failed) return; // Once is enough while the cause is the same.
+
+            // The reason can name accounts or servers, so it stays in the app.
+            var commands = await db.GitHubApps.AnyAsync(a => a.WebhookActive, ct);
+            await github.CommentAsync(review.Repository, review.PrNumber,
+                $"Gander could not review {ReviewComment.ShortSha(review)}, so **nothing here has been checked**. An admin can see the reason in Gander."
+                + (commands ? " Comment `/gander review` to try again." : ""), ct);
+        }
+        catch (Exception e) when (e is GitHubException or HttpRequestException or UserFacingException or OperationCanceledException)
+        {
+            log.LogWarning(e, "Review {ReviewId}: could not report the failure on the pull request", review.Id);
+        }
     }
 
     private async Task ReviewAsync(Review review, CancellationToken ct)
@@ -52,13 +99,25 @@ public class ReviewRunner(GanderDb db, GitHubClient github, IAiClientFactory ai,
             return;
         }
 
+        if (review.Attempts > 1)
+        {
+            // An earlier attempt may have posted its review and then been cut off before recording that.
+            if (!review.DryRun && await FindPostedAsync(review, ct) is { } posted)
+            {
+                review.GitHubReviewId = posted.Id;
+                review.Findings = await db.Findings.Where(f => f.ReviewId == review.Id).ToListAsync(ct);
+                await LinkCommentsAsync(review, ct);
+                review.Status = ReviewStatus.Completed;
+                return;
+            }
+            await db.Findings.Where(f => f.ReviewId == review.Id).ExecuteDeleteAsync(ct);
+        }
+
         var prompt = await PromptAsync(review, ct);
         var (client, model, effort) = await ModelAsync(review, ct);
         await db.SaveChangesAsync(ct);
 
         var (batches, skipped) = await CollectAsync(repo, pull, ct);
-        review.FilesSkipped = skipped;
-        review.FilesReviewed = batches.Sum(b => b.Count);
 
         var previous = review.DryRun ? [] : await db.Findings.AsNoTracking()
             .Where(f => f.Review.RepositoryId == repo.Id && f.Review.PrNumber == review.PrNumber && !f.Review.DryRun
@@ -66,16 +125,37 @@ public class ReviewRunner(GanderDb db, GitHubClient github, IAiClientFactory ai,
             .OrderByDescending(f => f.Id).Take(100).ToListAsync(ct);
 
         var results = new List<ModelReview>();
-        double? cost = 0;
+        review.FilesReviewed = 0;
+        var checkpoint = review.Checkpoint is null ? [] : JsonSerializer.Deserialize<Dictionary<string, string>>(review.Checkpoint)!;
+        double? cost = review.InputTokens > 0 ? review.CostUsd : 0;
+        AiException? failure = null;
         for (var i = 0; i < batches.Count; i++)
         {
             var request = new AiRequest(model, ReviewPrompt.BuildSystem(prompt),
                 ReviewPrompt.BuildUser(pull, repo.FullName, batches[i], previous, i + 1, batches.Count), ReviewPrompt.Schema, effort);
-            results.Add(await AskAsync(request));
+            try
+            {
+                if (failure is { Transient: true }) throw failure; // The provider is down, so the rest would fail too.
+                results.Add(await AskAsync(request));
+                review.FilesReviewed += batches[i].Count;
+            }
+            catch (AiException e) when (!e.Transient || review.Attempts >= MaxAttempts)
+            {
+                failure ??= e;
+                log.LogWarning(e, "Review {ReviewId}: part {Part} of {Parts} failed", review.Id, i + 1, batches.Count);
+                skipped.AddRange(batches[i].Select(f => new SkippedFile(SkipReason.Failed, f.Diff.Path)));
+            }
         }
+        review.FilesSkipped = skipped.Count;
+        review.SkippedFiles = SkippedFile.Serialize(skipped);
+        // Part of a review is worth posting, as long as it says what is missing.
+        if (results.Count == 0 && failure is not null) throw failure;
 
-        review.Risk = results.Count == 0 ? RiskLevel.Low : results.Max(r => r.Risk);
-        review.Summary = results.Count == 0 ? "There were no reviewable files in this pull request." : string.Join("\n\n", results.Select(r => r.Summary.Trim()));
+        // Without a reply there is nothing to base a risk on, and "low" would read as an approval.
+        review.Risk = results.Count == 0 ? null : results.Max(r => r.Risk);
+        review.Summary = results.Count == 0
+            ? skipped.Any(f => f.Missed) ? "None of the changed files could be reviewed." : "There is nothing to review here. Every changed file is ignored or binary."
+            : string.Join("\n\n", results.Select(r => r.Summary.Trim()));
 
         var files = batches.SelectMany(b => b).ToDictionary(f => f.Diff.Path, f => f.Diff);
         var eligible = results.SelectMany(r => r.Findings)
@@ -115,6 +195,9 @@ public class ReviewRunner(GanderDb db, GitHubClient github, IAiClientFactory ai,
 
         async Task<ModelReview> AskAsync(AiRequest request)
         {
+            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{request.Model}\0{request.Effort}\0{request.System}\0{request.User}")));
+            if (checkpoint.TryGetValue(key, out var saved)) return ReviewPrompt.Parse(saved);
+
             for (var attempt = 1; ; attempt++)
             {
                 var reply = await client.CompleteAsync(request, ct);
@@ -127,7 +210,14 @@ public class ReviewRunner(GanderDb db, GitHubClient github, IAiClientFactory ai,
                 cost = price is null ? null : cost + (reply.InputTokens * price.InputPerMillion + reply.OutputTokens * price.OutputPerMillion) / 1e6;
                 review.CostUsd = cost;
 
-                try { return ReviewPrompt.Parse(reply.Text); }
+                try
+                {
+                    var parsed = ReviewPrompt.Parse(reply.Text);
+                    checkpoint[key] = reply.Text;
+                    review.Checkpoint = JsonSerializer.Serialize(checkpoint);
+                    await db.SaveChangesAsync(ct);
+                    return parsed;
+                }
                 catch (JsonException e) when (attempt == 1)
                 {
                     log.LogWarning("Review {ReviewId}: {Model} sent an unreadable reply, asking again. {Error}", review.Id, model, e.Message);
@@ -162,16 +252,18 @@ public class ReviewRunner(GanderDb db, GitHubClient github, IAiClientFactory ai,
     }
 
     /// <summary>Gathers the files to review and packs them into as few model calls as fit.</summary>
-    private async Task<(List<List<ReviewFile>> Batches, int Skipped)> CollectAsync(Repository repo, GhPull pull, CancellationToken ct)
+    private async Task<(List<List<ReviewFile>> Batches, List<SkippedFile> Skipped)> CollectAsync(Repository repo, GhPull pull, CancellationToken ct)
     {
         var ignore = new IgnoreFilter(repo.IgnorePaths);
         var batches = new List<List<ReviewFile>>();
-        int skipped = 0, room = 0;
+        var skipped = new List<SkippedFile>();
+        var room = 0;
 
         foreach (var file in await github.ListFilesAsync(repo, pull.Number, ct))
         {
-            // GitHub leaves out the patch for binary files and very large diffs.
-            if (file.Patch is null || ignore.IsIgnored(file.Filename)) { skipped++; continue; }
+            if (ignore.IsIgnored(file.Filename)) { Skip(SkipReason.Ignored); continue; }
+            // GitHub leaves out the patch for binary files and very large diffs. Only the second kind counts lines.
+            if (file.Patch is null) { Skip(file.Additions + file.Deletions > 0 ? SkipReason.TooLarge : SkipReason.NoText); continue; }
 
             var diff = new DiffFile(file.Filename, file.Patch);
             string? content = null;
@@ -184,16 +276,18 @@ public class ReviewRunner(GanderDb db, GitHubClient github, IAiClientFactory ai,
 
             var item = new ReviewFile(diff, file.Status, content);
             if (item.Size > MaxCharsPerCall) item = item with { Content = null };
-            if (item.Size > MaxCharsPerCall) { skipped++; continue; }
+            if (item.Size > MaxCharsPerCall) { Skip(SkipReason.TooLarge); continue; }
 
             if (item.Size > room)
             {
-                if (batches.Count == MaxCalls) { skipped++; continue; }
+                if (batches.Count == MaxCalls) { Skip(SkipReason.OverLimit); continue; }
                 batches.Add([]);
                 room = MaxCharsPerCall;
             }
             batches[^1].Add(item);
             room -= item.Size;
+
+            void Skip(SkipReason reason) => skipped.Add(new SkippedFile(reason, file.Filename));
         }
         return (batches, skipped);
     }
@@ -219,12 +313,19 @@ public class ReviewRunner(GanderDb db, GitHubClient github, IAiClientFactory ai,
             return;
         }
 
-        if (inline.Count == 0) return;
+        if (inline.Count > 0) await LinkCommentsAsync(review, ct);
+    }
+
+    private async Task<GhPostedReview?> FindPostedAsync(Review review, CancellationToken ct) =>
+        (await github.ListReviewsAsync(review.Repository, review.PrNumber, ct)).FirstOrDefault(r => r.Body?.Contains(ReviewComment.Marker(review)) == true);
+
+    private async Task LinkCommentsAsync(Review review, CancellationToken ct)
+    {
         try
         {
             // GitHub does not return comment ids when creating a review, so find ours by their markers.
-            var posted = await github.ListReviewCommentsAsync(repo, review.PrNumber, ct);
-            foreach (var f in inline) f.GitHubCommentId = posted.FirstOrDefault(c => c.Body.Contains(ReviewComment.Marker(f)))?.Id;
+            var posted = await github.ListReviewCommentsAsync(review.Repository, review.PrNumber, ct);
+            foreach (var f in review.Findings) f.GitHubCommentId = posted.FirstOrDefault(c => c.Body.Contains(ReviewComment.Marker(f)))?.Id;
         }
         catch (Exception e) when (e is GitHubException or HttpRequestException)
         {
