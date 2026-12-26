@@ -78,10 +78,12 @@ public static class ReviewPrompt
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) },
     };
 
-    public static string BuildSystem(string prompt) => $"{prompt.Trim()}\n\n{OutputRules}";
+    /// <param name="repository">What the repository says about itself, from its base branch.</param>
+    public static string BuildSystem(string prompt, string repository = "") =>
+        $"{prompt.Trim()}\n\n{(repository.Length > 0 ? $"## About this repository\n\n{repository.Trim()}\n\n" : "")}{OutputRules}";
 
     public static string BuildUser(GhPull pull, string repository, IReadOnlyList<ReviewFile> files, IReadOnlyList<Finding> previous, int part, int parts,
-        string? sinceSha = null, IReadOnlyCollection<string>? unchanged = null)
+        string? sinceSha = null, IReadOnlyCollection<string>? unchanged = null, IReadOnlyList<RelatedCode.Use>? related = null)
     {
         var text = new StringBuilder();
         text.Append("<pull_request>\n")
@@ -99,6 +101,13 @@ public static class ReviewPrompt
             text.Append($"\n<file path=\"{file.Diff.Path}\" status=\"{file.Status}\">\n<diff>\n{file.Diff.Annotated}</diff>\n");
             if (file.Content is not null) text.Append($"<full_content>\n{file.Content}\n</full_content>\n");
             text.Append("</file>\n");
+        }
+
+        if (related?.Count > 0)
+        {
+            text.Append("\n<related_code>\nUnchanged code elsewhere in the repository that mentions names this change touches. If the change breaks it, report that on the changed line responsible.\n");
+            foreach (var use in related) text.Append($"\n{use.Path}, using {use.Symbol}:\n{use.Snippet}\n");
+            text.Append("</related_code>\n");
         }
 
         if (previous.Count > 0)
@@ -137,5 +146,6 @@ public static class ReviewPrompt
 /// <param name="Content">The whole file after the change, when there is room for it.</param>
 public record ReviewFile(DiffFile Diff, string Status, string? Content)
 {
+    public List<string> Symbols { get; } = RelatedCode.Symbols(Diff.Patch);
     public int Size => Diff.Annotated.Length + (Content?.Length ?? 0);
 }

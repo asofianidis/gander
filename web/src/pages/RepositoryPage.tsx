@@ -95,7 +95,7 @@ function SettingsForm({ repo }: { repo: Repository }) {
           )}
         </Card>
 
-        <Card title="What to report">
+        <Card title="What to report" description="A .gander.yml file in the repository can override some of this. See the README.">
           <div className="grid gap-5 md:grid-cols-2">
             <Field label="Lowest severity to report">
               <Select value={form.minSeverity} onChange={(e) => set('minSeverity', e.target.value as Severity)}>
@@ -111,8 +111,10 @@ function SettingsForm({ repo }: { repo: Repository }) {
             <Field label="Ignored paths" hint="One pattern per line, like a .gitignore. Lock files, minified files, dist, vendor and node_modules are always ignored.">
               <Textarea rows={5} value={form.ignorePaths} onChange={(e) => set('ignorePaths', e.target.value)} placeholder={'*.generated.ts\ndocs/'} />
             </Field>
-            <div className="md:pt-7">
+            <div className="space-y-4 md:pt-7">
               <Toggle label="Send whole files" hint="Give the model each changed file in full, along with the diff. This finds more problems and uses more tokens." checked={form.includeFileContext} onChange={(v) => set('includeFileContext', v)} disabled={!isAdmin} />
+              <Toggle label="Send code that uses what changed" hint="Search the rest of the repository for the names a pull request changes, so callers it breaks can be found." checked={form.includeRelatedCode} onChange={(v) => set('includeRelatedCode', v)} disabled={!isAdmin} />
+              <Toggle label="Follow the repository's guidelines" hint="Add AGENTS.md, or CLAUDE.md if there is none, to the prompt." checked={form.includeGuidelines} onChange={(v) => set('includeGuidelines', v)} disabled={!isAdmin} />
             </div>
           </div>
         </Card>

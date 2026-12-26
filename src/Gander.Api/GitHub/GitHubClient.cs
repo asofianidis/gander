@@ -96,6 +96,10 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
         }
     }
 
+    /// <summary>Starts downloading the repository at a commit as a gzipped tar file. Dispose the response when done.</summary>
+    public async Task<HttpResponseMessage> GetArchiveAsync(Repository repo, string sha, CancellationToken ct) =>
+        await SendRawAsync(HttpMethod.Get, $"repos/{repo.FullName}/tarball/{sha}", null, await TokenAsync(repo, ct), null, ct, HttpCompletionOption.ResponseHeadersRead);
+
     public async Task<GhCreatedReview> CreateReviewAsync(Repository repo, int number, GhCreateReview review, CancellationToken ct) =>
         await SendAsync<GhCreatedReview>(HttpMethod.Post, $"repos/{repo.FullName}/pulls/{number}/reviews", review, await TokenAsync(repo, ct), ct);
 
@@ -226,7 +230,8 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
     }
 
     private async Task<HttpResponseMessage> SendRawAsync(
-        HttpMethod method, string path, object? body, string? token, string? accept, CancellationToken ct)
+        HttpMethod method, string path, object? body, string? token, string? accept, CancellationToken ct,
+        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
     {
         const int maxAttempts = 3;
         for (var attempt = 1; ; attempt++)
@@ -243,7 +248,7 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
             HttpResponseMessage response;
             try
             {
-                response = await http.SendAsync(request, ct);
+                response = await http.SendAsync(request, completion, ct);
             }
             catch (HttpRequestException) when (canRetry)
             {

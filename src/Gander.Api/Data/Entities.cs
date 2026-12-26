@@ -96,6 +96,12 @@ public class Repository
     public bool ReviewBots { get; set; }
     public bool CollaboratorsOnly { get; set; }
     public bool IncludeFileContext { get; set; } = true;
+
+    /// <summary>Adds AGENTS.md or CLAUDE.md to the prompt.</summary>
+    public bool IncludeGuidelines { get; set; } = true;
+
+    /// <summary>Looks up code elsewhere in the repository that uses what the pull request changes.</summary>
+    public bool IncludeRelatedCode { get; set; } = true;
     public Severity MinSeverity { get; set; } = Severity.Minor;
     public int MaxComments { get; set; } = 20;
 
@@ -192,6 +198,9 @@ public class Review
     public string? Summary { get; set; }
     public RiskLevel? Risk { get; set; }
     public string? Error { get; set; }
+
+    /// <summary>Something that did not stop the review but should be fixed, such as an invalid configuration file.</summary>
+    public string? Warning { get; set; }
     public long? GitHubReviewId { get; set; }
 
     public long InputTokens { get; set; }

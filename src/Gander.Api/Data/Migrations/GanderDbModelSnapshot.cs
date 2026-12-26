@@ -341,6 +341,16 @@ namespace Gander.Api.Data.Migrations
                     b.Property<bool>("IncludeFileContext")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IncludeGuidelines")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("IncludeRelatedCode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
                     b.Property<int?>("InstallationId")
                         .HasColumnType("INTEGER");
 
@@ -495,6 +505,9 @@ namespace Gander.Api.Data.Migrations
 
                     b.Property<string>("Trigger")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Warning")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
