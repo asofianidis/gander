@@ -35,6 +35,8 @@ public class FakeGitHub
     /// <summary>New bodies of edited comments on code, by comment id.</summary>
     public ConcurrentDictionary<long, string> Edits { get; } = new();
     public ConcurrentQueue<string> Reactions { get; } = new();
+    /// <summary>Issues the pull requests close, with the repository each is in. Null makes the request fail.</summary>
+    public List<(string Repository, LinkedIssue Issue)>? LinkedIssues { get; set; } = [];
     public ConcurrentQueue<string> ResolvedThreads { get; } = new();
 
     /// <summary>Commit and conclusion of each check run, in order. Null while in progress.</summary>
@@ -185,6 +187,12 @@ public class FakeGitHub
                     hub.ResolvedThreads.Enqueue(body.GetProperty("variables").GetProperty("id").GetString()!);
                     return Ok(new { data = new { } });
                 }
+                if (body.GetProperty("query").GetString()!.Contains("closingIssuesReferences"))
+                    return hub.LinkedIssues is null ? Ok(new { errors = new[] { new { message = "No." } } }) : new HttpResponseMessage
+                    {
+                        Content = JsonContent.Create(new { data = new { repository = new { pullRequest = new { closingIssuesReferences = new { nodes = hub.LinkedIssues
+                            .Select(i => new { number = i.Issue.Number, title = i.Issue.Title, body = i.Issue.Body, repository = new { nameWithOwner = i.Repository } }) } } } } }),
+                    };
                 var nodes = hub.Comments.Select(c => new { id = $"T{c.Id}", isResolved = false, comments = new { nodes = new[] { new { databaseId = c.Id } } } });
                 return new HttpResponseMessage
                 {

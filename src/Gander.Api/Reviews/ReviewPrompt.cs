@@ -14,6 +14,8 @@ public record ModelReview(string Summary, RiskLevel Risk, List<ModelFinding> Fin
 /// <summary>Turns a pull request into model input, and the model's reply back into findings.</summary>
 public static class ReviewPrompt
 {
+    private const int MaxIssueChars = 4_000;
+
     /// <summary>Added after the user's own prompt. Shown in the UI so nothing sent to the model is hidden.</summary>
     public const string OutputRules =
         """
@@ -84,7 +86,7 @@ public static class ReviewPrompt
 
     public static string BuildUser(GhPull pull, string repository, IReadOnlyList<ReviewFile> files, IReadOnlyList<Finding> previous, int part, int parts,
         string? sinceSha = null, IReadOnlyCollection<string>? unchanged = null, IReadOnlyList<RelatedCode.Use>? related = null,
-        IReadOnlyList<Finding>? rejected = null)
+        IReadOnlyList<Finding>? rejected = null, IReadOnlyList<LinkedIssue>? issues = null)
     {
         var text = new StringBuilder();
         text.Append("<pull_request>\n")
@@ -96,6 +98,14 @@ public static class ReviewPrompt
             if (unchanged?.Count > 0) text.Append($"Also in this pull request, reviewed before: {string.Join(", ", unchanged.Take(100))}\n");
         }
         text.Append($"\n<description>\n{(string.IsNullOrWhiteSpace(pull.Body) ? "(none)" : pull.Body.Trim())}\n</description>\n");
+
+        if (issues?.Count > 0)
+        {
+            text.Append("\n<linked_issues>\nIssues this pull request says it closes. If the change does not do what they ask for, or only part of it, say so in the summary. Report a finding only for a problem in the code.\n");
+            foreach (var issue in issues)
+                text.Append($"\n#{issue.Number} {issue.Title}\n{(issue.Body.Length > MaxIssueChars ? issue.Body[..MaxIssueChars] + " (cut short)" : issue.Body).Trim()}\n");
+            text.Append("</linked_issues>\n");
+        }
 
         AppendCode(text, files, related ?? []);
 

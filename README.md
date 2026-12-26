@@ -105,6 +105,8 @@ If GitHub or the model provider has a temporary problem, Gander tries again afte
 
 Along with the diff, Gander sends each changed file in full, code elsewhere in the repository that uses the names being changed, and the repository's `AGENTS.md` (or `CLAUDE.md`). Each can be turned off per repository. The search goes by name, so it can miss uses or include unrelated ones.
 
+It also sends the title and text of issues the pull request closes, such as with "Fixes #12", so the review can say when a change does not do what was asked. Only issues in the same repository are used.
+
 ### Settings in the repository
 
 Add a `.gander.yml` to keep review rules next to the code. Everything in it is optional:

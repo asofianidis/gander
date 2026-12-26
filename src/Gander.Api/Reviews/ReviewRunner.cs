@@ -161,6 +161,7 @@ public class ReviewRunner(
             .OrderByDescending(f => f.Id).Take(100).ToListAsync(ct);
 
         var rejected = await RejectedAsync(review, ct);
+        var issues = batches.Count == 0 ? [] : await LinkedIssuesAsync(review, ct);
 
         var results = new List<ModelReview>();
         review.FilesReviewed = 0;
@@ -178,7 +179,7 @@ public class ReviewRunner(
             }
             var request = new AiRequest(model, ReviewPrompt.BuildSystem(prompt, About(repoConfig, guidelines, batches[i])),
                 ReviewPrompt.BuildUser(pull, repo.FullName, batches[i], previous, i + 1, batches.Count, review.SinceSha, unchanged,
-                    RelatedTo(batches[i], related), rejected), ReviewPrompt.Schema, effort);
+                    RelatedTo(batches[i], related), rejected, issues), ReviewPrompt.Schema, effort);
             try
             {
                 if (i > 0) usedUp ??= await budget.UsedUpAsync(repo.Id, ct);
@@ -445,6 +446,18 @@ public class ReviewRunner(
         {
             // Helpful, but not worth failing a review for.
             log.LogWarning(e, "Review {ReviewId}: could not look for related code", review.Id);
+            return [];
+        }
+    }
+
+    private async Task<List<LinkedIssue>> LinkedIssuesAsync(Review review, CancellationToken ct)
+    {
+        try { return await github.ListLinkedIssuesAsync(review.Repository, review.PrNumber, ct); }
+        catch (Exception e) when (!ct.IsCancellationRequested
+            && e is (GitHubException or HttpRequestException or OperationCanceledException or KeyNotFoundException or InvalidOperationException or JsonException))
+        {
+            // Helpful, but not worth failing a review for.
+            log.LogWarning(e, "Review {ReviewId}: could not read the linked issues", review.Id);
             return [];
         }
     }

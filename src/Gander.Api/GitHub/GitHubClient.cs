@@ -190,6 +190,25 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
         } while (after is not null);
     }
 
+    /// <summary>Lists the issues in the same repository that merging the pull request closes. Only the GraphQL API knows.</summary>
+    public async Task<List<LinkedIssue>> ListLinkedIssuesAsync(Repository repo, int number, CancellationToken ct)
+    {
+        const string query = """
+            query($owner: String!, $name: String!, $number: Int!) {
+              repository(owner: $owner, name: $name) { pullRequest(number: $number) { closingIssuesReferences(first: 5) {
+                nodes { number title body repository { nameWithOwner } }
+              } } }
+            }
+            """;
+        var parts = repo.FullName.Split('/');
+        var data = await GraphQlAsync(repo, query, new { owner = parts[0], name = parts[1], number }, ct);
+        return data.GetProperty("repository").GetProperty("pullRequest").GetProperty("closingIssuesReferences").GetProperty("nodes").EnumerateArray()
+            .Where(n => n.ValueKind == JsonValueKind.Object
+                // An issue in another repository may be private, and what the model says about it is posted here.
+                && string.Equals(n.GetProperty("repository").GetProperty("nameWithOwner").GetString(), repo.FullName, StringComparison.OrdinalIgnoreCase))
+            .Select(n => new LinkedIssue(n.GetProperty("number").GetInt32(), n.GetProperty("title").GetString() ?? "", n.GetProperty("body").GetString() ?? "")).ToList();
+    }
+
     private async Task<JsonElement> GraphQlAsync(Repository repo, string query, object variables, CancellationToken ct)
     {
         // Enterprise Server has REST at /api/v3 and GraphQL at /api/graphql.
