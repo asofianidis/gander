@@ -19,6 +19,8 @@ public class ReviewRunner(
     private const int MaxCharsPerCall = 240_000;
     private const int MaxCalls = 8;
     private const int MaxContextChars = 60_000;
+    private const int MaxRelatedChars = 30_000;
+    private const int MaxGuidelineChars = 20_000;
     private const int MaxAttempts = 4;
 
     /// <param name="stopping">Cancelled when the app shuts down, unlike when somebody cancels just this review.</param>
@@ -137,8 +139,11 @@ public class ReviewRunner(
         var (client, model, effort) = await ModelAsync(review, ct);
         await db.SaveChangesAsync(ct);
 
+        var (repoConfig, guidelines) = await RepositoryConfigAsync(review, pull, ct);
+        var ignore = new IgnoreFilter(repo.IgnorePaths, repoConfig.Ignore);
         var changed = await ChangedSinceLastReviewAsync(review, ct);
-        var (batches, skipped, unchanged, paths) = await CollectAsync(repo, pull, changed, ct);
+        var (batches, skipped, unchanged, paths) = await CollectAsync(repo, pull, ignore, changed, ct);
+        var related = await RelatedCodeAsync(review, batches, paths, ignore, ct);
 
         var previous = review.DryRun ? [] : await db.Findings.Include(f => f.Review)
             .Where(f => f.Review.RepositoryId == repo.Id && f.Review.PrNumber == review.PrNumber && !f.Review.DryRun
@@ -159,8 +164,9 @@ public class ReviewRunner(
                 review.Status = ReviewStatus.Superseded;
                 return;
             }
-            var request = new AiRequest(model, ReviewPrompt.BuildSystem(prompt),
-                ReviewPrompt.BuildUser(pull, repo.FullName, batches[i], previous, i + 1, batches.Count, review.SinceSha, unchanged), ReviewPrompt.Schema, effort);
+            var request = new AiRequest(model, ReviewPrompt.BuildSystem(prompt, About(repoConfig, guidelines, batches[i])),
+                ReviewPrompt.BuildUser(pull, repo.FullName, batches[i], previous, i + 1, batches.Count, review.SinceSha, unchanged,
+                    RelatedTo(batches[i], related)), ReviewPrompt.Schema, effort);
             try
             {
                 usedUp = usedUp || (i > 0 && await budget.IsUsedUpAsync(ct));
@@ -210,9 +216,9 @@ public class ReviewRunner(
 
         var files = batches.SelectMany(b => b).ToDictionary(f => f.Diff.Path, f => f.Diff);
         var eligible = results.SelectMany(r => r.Findings)
-            .Where(f => files.ContainsKey(f.Path) && f.Severity >= repo.MinSeverity)
+            .Where(f => files.ContainsKey(f.Path) && f.Severity >= (repoConfig.MinSeverity ?? repo.MinSeverity))
             .OrderByDescending(f => f.Severity).ToList();
-        foreach (var f in eligible.Take(repo.MaxComments))
+        foreach (var f in eligible.Take(repoConfig.MaxComments ?? repo.MaxComments))
         {
             var start = f.StartLine == f.Line ? null : f.StartLine;
             var inline = files[f.Path].CanComment(start, f.Line);
@@ -329,11 +335,83 @@ public class ReviewRunner(
         return (ai.Create(ProviderEndpoints.Credentials(provider, secrets)), model, provider.Effort);
     }
 
+    /// <summary>
+    /// Reads the repository's own settings and guidelines. They come from the base branch, because a pull request
+    /// that could change them would get to choose how it is reviewed.
+    /// </summary>
+    private async Task<(RepositoryConfig Config, List<(string Path, string Text)> Guidelines)> RepositoryConfigAsync(Review review, GhPull pull, CancellationToken ct)
+    {
+        var repo = review.Repository;
+        var parsed = new RepositoryConfig();
+        review.Warning = null;
+        if (await github.GetFileAsync(repo, RepositoryConfig.FileName, pull.Base.Sha, ct) is { } yaml)
+        {
+            try { parsed = RepositoryConfig.Parse(yaml); }
+            catch (FormatException e) { review.Warning = $"{RepositoryConfig.FileName} is not valid and was not used. {e.Message}"; }
+        }
+
+        var guidelines = new List<(string, string)>();
+        if (repo.IncludeGuidelines && !await AddAsync("AGENTS.md")) await AddAsync("CLAUDE.md");
+        foreach (var path in (parsed.Guidelines ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Take(5))
+        {
+            if (!await AddAsync(path.Trim().TrimStart('/'))) review.Warning = $"{RepositoryConfig.FileName} lists {path} as a guideline, but it does not exist.";
+        }
+        return (parsed, guidelines);
+
+        async Task<bool> AddAsync(string path)
+        {
+            if (guidelines.Any(g => g.Item1 == path)) return true;
+            if (await github.GetFileAsync(repo, path, pull.Base.Sha, ct) is not { } text) return false;
+            guidelines.Add((path, text.Length > MaxGuidelineChars ? text[..MaxGuidelineChars] : text));
+            return true;
+        }
+    }
+
+    private static string About(RepositoryConfig config, List<(string Path, string Text)> guidelines, List<ReviewFile> files)
+    {
+        var text = new StringBuilder();
+        foreach (var (path, content) in guidelines) text.Append($"### {path}\n\n{content.Trim()}\n\n");
+        if (!string.IsNullOrWhiteSpace(config.Instructions)) text.Append($"### Review instructions\n\n{config.Instructions.Trim()}\n\n");
+        foreach (var rule in (config.Paths ?? []).Where(r => files.Any(f => IgnoreFilter.Matches(r.Path, f.Diff.Path))))
+            text.Append($"### For files matching {rule.Path}\n\n{rule.Instructions.Trim()}\n\n");
+        return text.ToString();
+    }
+
+    private async Task<List<RelatedCode.Use>> RelatedCodeAsync(
+        Review review, List<List<ReviewFile>> batches, HashSet<string>? paths, IgnoreFilter ignore, CancellationToken ct)
+    {
+        if (!review.Repository.IncludeRelatedCode) return [];
+        var symbols = batches.SelectMany(b => b).SelectMany(f => f.Symbols).Distinct().ToList();
+        if (symbols.Count == 0) return [];
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromMinutes(1));
+        try
+        {
+            using var archive = await github.GetArchiveAsync(review.Repository, review.HeadSha, timeout.Token);
+            await using var stream = await archive.Content.ReadAsStreamAsync(timeout.Token);
+            return await RelatedCode.SearchAsync(stream, symbols, path => paths?.Contains(path) == true || ignore.IsIgnored(path), timeout.Token);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested
+            && e is (GitHubException or HttpRequestException or IOException or InvalidDataException or OperationCanceledException))
+        {
+            // Helpful, but not worth failing a review for.
+            log.LogWarning(e, "Review {ReviewId}: could not look for related code", review.Id);
+            return [];
+        }
+    }
+
+    private static List<RelatedCode.Use> RelatedTo(List<ReviewFile> files, List<RelatedCode.Use> related)
+    {
+        var symbols = files.SelectMany(f => f.Symbols).ToHashSet();
+        var room = MaxRelatedChars;
+        return related.Where(u => symbols.Contains(u.Symbol)).TakeWhile(u => (room -= u.Snippet.Length + u.Path.Length) >= 0).ToList();
+    }
+
     /// <summary>Gathers the files to review and packs them into as few model calls as fit.</summary>
     private async Task<(List<List<ReviewFile>> Batches, List<SkippedFile> Skipped, List<string> Unchanged, HashSet<string>? Paths)> CollectAsync(
-        Repository repo, GhPull pull, HashSet<string>? changed, CancellationToken ct)
+        Repository repo, GhPull pull, IgnoreFilter ignore, HashSet<string>? changed, CancellationToken ct)
     {
-        var ignore = new IgnoreFilter(repo.IgnorePaths);
         var batches = new List<List<ReviewFile>>();
         var skipped = new List<SkippedFile>();
         var unchanged = new List<string>();

@@ -60,6 +60,8 @@ export interface RepositorySettings {
   reviewBots: boolean
   collaboratorsOnly: boolean
   includeFileContext: boolean
+  includeGuidelines: boolean
+  includeRelatedCode: boolean
   minSeverity: Severity
   maxComments: number
   ignorePaths: string
@@ -174,6 +176,7 @@ export interface ReviewDetail {
   review: ReviewItem
   summary: string | null
   error: string | null
+  warning: string | null
   additions: number
   deletions: number
   filesReviewed: number

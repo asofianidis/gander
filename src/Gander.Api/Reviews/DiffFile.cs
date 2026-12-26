@@ -11,12 +11,15 @@ public partial class DiffFile
 
     public string Path { get; }
 
+    /// <summary>The diff as GitHub sent it.</summary>
+    public string Patch { get; }
+
     /// <summary>The diff with new-file line numbers in the margin.</summary>
     public string Annotated { get; }
 
     public DiffFile(string path, string patch)
     {
-        Path = path;
+        (Path, Patch) = (path, patch);
         var text = new StringBuilder();
         int line = 0, hunk = -1;
         foreach (var raw in patch.Split('\n'))

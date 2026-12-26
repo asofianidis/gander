@@ -52,6 +52,27 @@ If GitHub or the model provider has a temporary problem, Gander tries again afte
 
 ![A review with three findings](docs/review.png)
 
+### What the model sees
+
+Along with the diff, Gander sends each changed file in full, code elsewhere in the repository that uses the names being changed, and the repository's `AGENTS.md` (or `CLAUDE.md`). Each can be turned off per repository. The search goes by name, so it can miss uses or include unrelated ones.
+
+### Settings in the repository
+
+Add a `.gander.yml` to keep review rules next to the code. Everything in it is optional:
+
+```yaml
+instructions: Money is always decimal. Flag any use of float.
+guidelines: [docs/style.md]   # Files to add to the prompt
+ignore: ["*.generated.ts"]    # On top of the ignored paths in the app
+min_severity: major           # nit, minor, major or critical
+max_comments: 10
+paths:
+  - path: "migrations/**"
+    instructions: Check that every migration can be rolled back.
+```
+
+This file and the guidelines are read from the branch being merged into, so a pull request cannot change its own rules.
+
 ## AI providers
 
 | Provider | What you need |

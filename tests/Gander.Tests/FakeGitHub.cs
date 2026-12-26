@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Formats.Tar;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -19,6 +21,11 @@ public class FakeGitHub
     public ConcurrentDictionary<int, GhPull> Pulls { get; } = new();
     public ConcurrentDictionary<int, List<GhFile>> Files { get; } = new();
     public ConcurrentDictionary<string, string> Contents { get; } = new();
+    /// <summary>Files on the base branch, as opposed to the pull request's.</summary>
+    public ConcurrentDictionary<string, string> BaseContents { get; } = new();
+
+    /// <summary>The whole repository, for downloading as an archive.</summary>
+    public ConcurrentDictionary<string, string> Archive { get; } = new();
     public ConcurrentQueue<GhCreateReview> Reviews { get; } = new();
     public ConcurrentQueue<GhPostedComment> Comments { get; } = new();
 
@@ -58,6 +65,18 @@ public class FakeGitHub
         return request;
     }
 
+    private byte[] CreateArchive()
+    {
+        using var buffer = new MemoryStream();
+        using (var gzip = new GZipStream(buffer, CompressionLevel.Fastest))
+        using (var tar = new TarWriter(gzip))
+        {
+            foreach (var (path, text) in Archive)
+                tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, $"acme-widgets-sha1/{path}") { DataStream = new MemoryStream(Encoding.UTF8.GetBytes(text)) });
+        }
+        return buffer.ToArray();
+    }
+
     private static string CreateKey()
     {
         using var rsa = RSA.Create(2048);
@@ -81,9 +100,11 @@ public class FakeGitHub
                 return hub.Comparisons.TryGetValue(m.Groups[1].Value, out var changed)
                     ? Ok(new GhComparison("ahead", changed.Select(f => new GhFile(f, "modified", 1, 0, null, null)).ToList()))
                     : Error(HttpStatusCode.NotFound, "Not Found");
+            if (path.Contains("/tarball/"))
+                return hub.Archive.IsEmpty ? Error(HttpStatusCode.NotFound, "Not Found") : new HttpResponseMessage { Content = new ByteArrayContent(hub.CreateArchive()) };
             if (path.EndsWith("/pulls")) return Ok(hub.Pulls.Values.ToList());
             if ((m = Regex.Match(path, @"/contents/(.+)$")).Success)
-                return hub.Contents.TryGetValue(m.Groups[1].Value, out var text)
+                return (request.RequestUri.Query == "?ref=base" ? hub.BaseContents : hub.Contents).TryGetValue(m.Groups[1].Value, out var text)
                     ? new HttpResponseMessage { Content = new StringContent(text) }
                     : Error(HttpStatusCode.NotFound, "Not Found");
             if ((m = Regex.Match(path, @"/pulls/(\d+)(/\w+)?$")).Success)

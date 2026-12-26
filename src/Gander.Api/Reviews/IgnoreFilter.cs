@@ -14,13 +14,16 @@ public class IgnoreFilter
 
     private readonly Matcher _matcher = new(StringComparison.Ordinal);
 
-    public IgnoreFilter(string patterns)
+    public IgnoreFilter(string patterns, IEnumerable<string>? more = null)
     {
-        var custom = patterns.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(p => !p.StartsWith('#'));
+        var custom = patterns.Split('\n').Concat(more ?? []).Select(p => p?.Trim() ?? "").Where(p => p.Length > 0 && !p.StartsWith('#'));
         foreach (var pattern in Defaults.Concat(custom)) _matcher.AddInclude(Expand(pattern));
     }
 
     public bool IsIgnored(string path) => _matcher.Match(path).HasMatches;
+
+    /// <summary>Checks one path against one pattern, with the same rules.</summary>
+    public static bool Matches(string pattern, string path) => new Matcher(StringComparison.Ordinal).AddInclude(Expand(pattern.Trim())).Match(path).HasMatches;
 
     /// <summary>Follows .gitignore: a pattern without a slash in the middle matches at any depth.</summary>
     private static string Expand(string pattern)

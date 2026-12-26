@@ -58,6 +58,7 @@ function Detail({ detail }: { detail: ReviewDetail }) {
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_17rem]">
         <div className="min-w-0 space-y-5">
           {detail.error && !detail.nextAttemptAt && <ErrorNote error={detail.error} />}
+          {detail.warning && <Card title="Check the repository's settings"><p className="text-muted">{detail.warning}</p></Card>}
           {detail.nextAttemptAt
             ? <Card title="Waiting to try again"><p className="text-muted">Attempt {detail.attempts} failed. Trying again at {new Date(detail.nextAttemptAt).toLocaleTimeString()}. {detail.error}</p></Card>
             : active && <Card title={review.status === 'queued' ? 'Waiting to start' : 'Reviewing'}><p className="text-muted">This page updates when the review is done.</p></Card>}

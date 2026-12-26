@@ -68,6 +68,7 @@ public static partial class ReviewComment
         var notes = new List<string> { $"Reviewed {Count(review.FilesReviewed, "file")}{(review.SinceSha is null ? "" : $" changed since {Short(review.SinceSha)}")} at {ShortSha(review)} with {review.Model}." };
         var ignored = review.FilesSkipped - missed.Count;
         if (ignored > 0) notes.Add($"{Count(ignored, "file")} skipped (ignored or binary).");
+        if (review.Warning is not null) notes.Add(Clean(review.Warning));
         if (omitted > 0) notes.Add($"{Count(omitted, "less severe finding")} left out.");
         return text.Append($"\n<sub>{string.Join(' ', notes)}</sub>\n{Marker(review)}").ToString();
     }

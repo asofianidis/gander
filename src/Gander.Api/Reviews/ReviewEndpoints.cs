@@ -19,7 +19,7 @@ public record FindingDto(
     FindingState State, string? FixedInSha);
 public record FindingStateRequest(FindingState State);
 public record ReviewDetail(
-    ReviewListItem Review, string? Summary, string? Error, int Additions, int Deletions, int FilesReviewed, int FilesSkipped, List<SkippedFile> SkippedFiles,
+    ReviewListItem Review, string? Summary, string? Error, string? Warning, int Additions, int Deletions, int FilesReviewed, int FilesSkipped, List<SkippedFile> SkippedFiles,
     int? PromptId, string? PromptName, int? PromptVersion, ProviderKind? ProviderKind, long InputTokens, long OutputTokens,
     int Attempts, DateTime? NextAttemptAt, List<FindingDto> Findings, List<FindingDto> EarlierFindings, List<ReviewListItem> OtherReviews);
 
@@ -64,7 +64,7 @@ public static class ReviewEndpoints
             var earlier = r.DryRun ? [] : await db.Findings.AsNoTracking().Where(f => f.Review.RepositoryId == r.RepositoryId && f.Review.PrNumber == r.PrNumber
                     && !f.Review.DryRun && f.Review.Status == ReviewStatus.Completed && f.ReviewId < id && f.State == FindingState.Open)
                 .OrderByDescending(f => f.Severity).ThenBy(f => f.Path).Take(100).ToListAsync();
-            return new ReviewDetail(item, r.Summary, r.Error, r.Additions, r.Deletions, r.FilesReviewed, r.FilesSkipped, SkippedFile.Parse(r.SkippedFiles),
+            return new ReviewDetail(item, r.Summary, r.Error, r.Warning, r.Additions, r.Deletions, r.FilesReviewed, r.FilesSkipped, SkippedFile.Parse(r.SkippedFiles),
                 r.PromptId, r.Prompt?.Name, r.PromptVersion, r.ProviderKind, r.InputTokens, r.OutputTokens, r.Attempts, r.NextAttemptAt,
                 r.Findings.OrderByDescending(f => f.Severity).ThenBy(f => f.Path).ThenBy(f => f.Line).Select(f => ToDto(f, r.PrUrl)).ToList(),
                 earlier.Select(f => ToDto(f, r.PrUrl)).ToList(),
