@@ -178,6 +178,10 @@ docker compose up -d --build
 
 The database is upgraded on start.
 
+### Releases
+
+Pushing a tag such as `v1.2.3` builds an image for amd64 and arm64 and publishes it as `ghcr.io/asofianidis/gander`. To run a released version instead of building it, use `docker compose pull` and then `docker compose up -d --no-build`.
+
 ## Development
 
 You need the .NET 10 SDK and Node 24.
