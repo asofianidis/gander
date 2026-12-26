@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Gander.Api.Data;
 using Gander.Api.Infrastructure;
+using Gander.Api.Replies;
 using Gander.Api.Reviews;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,7 +17,7 @@ public static class GitHubWebhook
     public static void MapGitHubWebhook(this IEndpointRouteBuilder app)
     {
         app.MapPost(GitHubEndpoints.WebhookPath, async (HttpRequest request, GanderDb db, SecretProtector secrets,
-            GitHubConnection connection, ReviewQueue queue, GitHubClient github, ILogger<GitHubClient> log) =>
+            GitHubConnection connection, ReviewQueue queue, GitHubClient github, ReplySignal replies, ILogger<GitHubClient> log) =>
         {
             var gitHubApp = await db.GitHubApps.AsNoTracking().SingleOrDefaultAsync();
             if (gitHubApp?.EncryptedWebhookSecret is null) return Results.NotFound();
@@ -53,6 +54,17 @@ public static class GitHubWebhook
                         catch (GitHubException e) { log.LogWarning(e, "Could not react to the review command"); }
                     }
                     break;
+            }
+
+            if (request.Headers["X-GitHub-Event"] == "pull_request_review_comment" && payload is { Action: "created", Comment: { InReplyToId: { } root } answer }
+                && answer.User?.Type != "Bot" && ReviewQueue.IsCollaborator(answer.AuthorAssociation)
+                && await FindRepositoryAsync(db, payload) is { Enabled: true, ReplyToComments: true } discussed
+                && await db.Findings.Where(f => f.GitHubCommentId == root && f.Review.RepositoryId == discussed.Id).Select(f => (int?)f.Id).FirstOrDefaultAsync() is { } findingId
+                && !await db.ThreadReplies.AnyAsync(r => r.GitHubCommentId == answer.Id))
+            {
+                db.ThreadReplies.Add(new ThreadReply { FindingId = findingId, GitHubCommentId = answer.Id });
+                await db.SaveChangesAsync();
+                replies.Set();
             }
 
             return Results.Accepted();

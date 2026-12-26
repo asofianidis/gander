@@ -61,6 +61,7 @@ function SettingsForm({ repo }: { repo: Repository }) {
             <Toggle label="Review again on new commits" hint="Only files that changed since the last review are sent, and problems already reported are not repeated." checked={form.reviewOnPush} onChange={(v) => set('reviewOnPush', v)} disabled={!isAdmin} />
             <Toggle label="Include drafts" checked={form.reviewDrafts} onChange={(v) => set('reviewDrafts', v)} disabled={!isAdmin} />
             <Toggle label="Include bots" hint="Such as Dependabot and Renovate." checked={form.reviewBots} onChange={(v) => set('reviewBots', v)} disabled={!isAdmin} />
+            <Toggle label="Answer replies" hint="When a collaborator replies to a finding, answer them, and withdraw the finding if they are right. Needs a public address." checked={form.replyToComments} onChange={(v) => set('replyToComments', v)} disabled={!isAdmin} />
             <Toggle
               label="Collaborators only"
               hint={repo.private ? 'Skip pull requests from people without access to the repository.' : 'Anyone can open a pull request on a public repository, and each review costs tokens. Turn this on to skip outsiders.'}

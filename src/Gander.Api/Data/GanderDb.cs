@@ -16,6 +16,7 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
     public DbSet<ModelPrice> ModelPrices => Set<ModelPrice>();
     public DbSet<Review> Reviews => Set<Review>();
     public DbSet<Finding> Findings => Set<Finding>();
+    public DbSet<ThreadReply> ThreadReplies => Set<ThreadReply>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
@@ -48,12 +49,16 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
         {
             e.HasIndex(r => r.GitHubId).IsUnique();
             e.Property(r => r.IncludeGuidelines).HasDefaultValue(true).HasSentinel(true);
+            e.Property(r => r.ReplyToComments).HasDefaultValue(true).HasSentinel(true);
             e.Property(r => r.IncludeRelatedCode).HasDefaultValue(true).HasSentinel(true);
             e.HasOne(r => r.Installation).WithMany(i => i.Repositories).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(r => r.Prompt).WithMany().OnDelete(DeleteBehavior.SetNull);
             e.HasOne(r => r.Provider).WithMany().OnDelete(DeleteBehavior.SetNull);
         });
 
+        // GitHub can deliver the same comment twice.
+        model.Entity<ThreadReply>().HasIndex(r => r.GitHubCommentId).IsUnique();
+        model.Entity<Finding>().HasIndex(f => f.GitHubCommentId);
         model.Entity<Finding>().Property(f => f.State).HasDefaultValue(FindingState.Open);
 
         model.Entity<Review>(e =>

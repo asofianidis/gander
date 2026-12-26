@@ -127,6 +127,17 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
         await PageAsync<List<GhPostedComment>, GhPostedComment>($"repos/{repo.FullName}/pulls/{number}/comments",
             await TokenAsync(repo, ct), x => x, ct);
 
+    public async Task ReplyToReviewCommentAsync(Repository repo, int number, long commentId, string body, CancellationToken ct)
+    {
+        using var _ = await SendRawAsync(HttpMethod.Post, $"repos/{repo.FullName}/pulls/{number}/comments/{commentId}/replies", new { body }, await TokenAsync(repo, ct), null, ct);
+    }
+
+    public async Task ReactToReviewCommentAsync(Repository repo, long commentId, string reaction, CancellationToken ct)
+    {
+        using var _ = await SendRawAsync(HttpMethod.Post, $"repos/{repo.FullName}/pulls/comments/{commentId}/reactions",
+            new { content = reaction }, await TokenAsync(repo, ct), null, ct);
+    }
+
     public async Task UpdateReviewCommentAsync(Repository repo, long commentId, string body, CancellationToken ct)
     {
         using var _ = await SendRawAsync(HttpMethod.Patch, $"repos/{repo.FullName}/pulls/comments/{commentId}", new { body }, await TokenAsync(repo, ct), null, ct);

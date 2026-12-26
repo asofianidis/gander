@@ -44,7 +44,9 @@ Behind a reverse proxy, set `BEHIND_PROXY=true` so sign-in limits and secure coo
 
 Comment `/gander review` on a pull request to ask for a review. This works for anyone with access to the repository, and needs a public address.
 
-Gander keeps track of what it reported. When a later commit fixes a finding, its comment is marked as fixed, and every review lists what is still open. You can also mark findings as fixed or dismiss them on the review page. Gander tries to resolve the thread on GitHub too, which some GitHub setups do not allow for apps that cannot push.
+**Reply to a finding** to ask about it or to disagree. Gander looks at the code again and answers, and withdraws the finding if you are right. It stays out of threads where several people are talking, unless a reply starts with `/gander`. Reply `/gander dismiss` to dismiss a finding without discussion. This works for collaborators, needs a public address, and counts towards spend.
+
+Gander keeps track of what it reported. When a later commit fixes a finding, its comment is marked as fixed, and every review lists what is still open. You can also change this on the review page. Gander tries to resolve the thread on GitHub too, which some GitHub setups do not allow for apps that cannot push.
 
 Each review also shows up as a check named **Gander** on the commit. By default it never fails. In a repository's settings you can make it fail while a serious finding is open, or if the review could not run, and then make the check required in GitHub's branch rules. Dismissing or fixing the finding clears it.
 

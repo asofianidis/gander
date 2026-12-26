@@ -83,7 +83,7 @@ function ManualForm() {
     connect.mutate({ appId: Number(form.get('appId')), privateKey: form.get('privateKey'), webhookSecret: form.get('webhookSecret') || null })
   }
   return (
-    <Card title="Use an existing app" description={`Give it read access to contents and issues, and write access to pull requests and checks. For instant reviews, point its webhook at ${window.location.origin}/api/webhooks/github and subscribe to pull request, issue comment and repository events.`}>
+    <Card title="Use an existing app" description={`Give it read access to contents and issues, and write access to pull requests and checks. For instant reviews, point its webhook at ${window.location.origin}/api/webhooks/github and subscribe to pull request, pull request review comment, issue comment and repository events.`}>
       <form onSubmit={onSubmit} className="space-y-5">
         <Field label="App ID"><Input name="appId" type="number" required /></Field>
         <Field label="Private key"><Textarea name="privateKey" rows={5} required placeholder="-----BEGIN RSA PRIVATE KEY-----" /></Field>
