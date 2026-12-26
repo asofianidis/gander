@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { SubmitEvent } from 'react'
+import type { ReactNode, SubmitEvent } from 'react'
 import { useState } from 'react'
 import { useParams } from 'react-router'
 import { ModelPicker } from '../components/ModelPicker'
@@ -11,13 +11,53 @@ import type { Repository, RepositorySettings, Severity } from '../lib/types'
 export function RepositoryPage() {
   const id = Number(useParams().id)
   const query = useQuery(queries.repository(id))
-  return <Loaded query={query}>{(repo) => <SettingsForm key={repo.id} repo={repo} />}</Loaded>
+  return (
+    <Loaded query={query}>
+      {(repo) => (
+        <SettingsForm
+          key={repo.id}
+          title={repo.fullName}
+          settings={repo.settings}
+          isPrivate={repo.private}
+          actions={<ButtonLink to={`/reviews?repository=${repo.id}`}>View reviews</ButtonLink>}
+          notice={!repo.accessible && <ErrorNote error="The GitHub App can no longer see this repository, so it is not being reviewed." />}
+          onSave={async (form) => (await api.put<Repository>(`/repositories/${repo.id}`, form)).settings}
+        />
+      )}
+    </Loaded>
+  )
 }
 
-function SettingsForm({ repo }: { repo: Repository }) {
+/** What repositories start out with when the GitHub App first sees them. */
+export function RepositoryDefaultsPage() {
+  const query = useQuery(queries.repositoryDefaults)
+  return (
+    <Loaded query={query}>
+      {(settings) => (
+        <SettingsForm
+          title="Settings for new repositories"
+          description="Used when the GitHub App first sees a repository. Public ones always start with Collaborators only turned on. Existing repositories do not change, unless you select them on the Repositories page and apply these."
+          settings={settings}
+          isPrivate
+          onSave={(form) => api.put<RepositorySettings>('/repository-defaults', form)}
+        />
+      )}
+    </Loaded>
+  )
+}
+
+function SettingsForm({ title, description, settings, isPrivate, actions, notice, onSave }: {
+  title: string
+  description?: string
+  settings: RepositorySettings
+  isPrivate: boolean
+  actions?: ReactNode
+  notice?: ReactNode
+  onSave: (settings: RepositorySettings) => Promise<RepositorySettings>
+}) {
   const { isAdmin } = useSession()
   const client = useQueryClient()
-  const [form, setForm] = useState(repo.settings)
+  const [form, setForm] = useState(settings)
   const prompts = useQuery(queries.prompts)
   const providers = useQuery(queries.providers)
   const models = useQuery({ ...queries.providerModels(form.providerId ?? 0), enabled: form.providerId !== null })
@@ -26,10 +66,10 @@ function SettingsForm({ repo }: { repo: Repository }) {
   const defaultPrompt = prompts.data?.find((p) => p.isDefault)
 
   const save = useMutation({
-    mutationFn: () => api.put<Repository>(`/repositories/${repo.id}`, form),
+    mutationFn: () => onSave(form),
     onSuccess: (saved) => {
-      setForm(saved.settings)
-      return client.invalidateQueries({ queryKey: ['repositories'] })
+      setForm(saved)
+      return Promise.all([client.invalidateQueries({ queryKey: ['repositories'] }), client.invalidateQueries({ queryKey: ['repository-defaults'] })])
     },
   })
   const set = <K extends keyof RepositorySettings>(key: K, value: RepositorySettings[K]) => {
@@ -44,17 +84,18 @@ function SettingsForm({ repo }: { repo: Repository }) {
   return (
     <form onSubmit={onSubmit}>
       <PageHeader
-        title={repo.fullName}
+        title={title}
+        description={description}
         actions={
           <>
-            <ButtonLink to={`/reviews?repository=${repo.id}`}>View reviews</ButtonLink>
+            {actions}
             {isAdmin && <Button type="submit" variant="primary" pending={save.isPending}>{save.isSuccess ? 'Saved' : 'Save changes'}</Button>}
           </>
         }
       />
       <fieldset disabled={!isAdmin} className="space-y-5">
         <ErrorNote error={save.error} />
-        {!repo.accessible && <ErrorNote error="The GitHub App can no longer see this repository, so it is not being reviewed." />}
+        {notice}
         <Card title="When to review">
           <div className="space-y-4">
             <Toggle label="Review new pull requests" checked={form.enabled} onChange={(v) => set('enabled', v)} disabled={!isAdmin} />
@@ -64,7 +105,7 @@ function SettingsForm({ repo }: { repo: Repository }) {
             <Toggle label="Answer replies" hint="When a collaborator replies to a finding, answer them, and withdraw the finding if they are right. Needs a public address." checked={form.replyToComments} onChange={(v) => set('replyToComments', v)} disabled={!isAdmin} />
             <Toggle
               label="Collaborators only"
-              hint={repo.private ? 'Skip pull requests from people without access to the repository.' : 'Anyone can open a pull request on a public repository, and each review costs tokens. Turn this on to skip outsiders.'}
+              hint={isPrivate ? 'Skip pull requests from people without access to the repository.' : 'Anyone can open a pull request on a public repository, and each review costs tokens. Turn this on to skip outsiders.'}
               checked={form.collaboratorsOnly}
               onChange={(v) => set('collaboratorsOnly', v)}
               disabled={!isAdmin}
@@ -127,7 +168,7 @@ function SettingsForm({ repo }: { repo: Repository }) {
               <Toggle label="Send whole files" hint="Give the model each changed file in full, along with the diff. This finds more problems and uses more tokens." checked={form.includeFileContext} onChange={(v) => set('includeFileContext', v)} disabled={!isAdmin} />
               <Toggle label="Send code that uses what changed" hint="Search the rest of the repository for the names a pull request changes, so callers it breaks can be found." checked={form.includeRelatedCode} onChange={(v) => set('includeRelatedCode', v)} disabled={!isAdmin} />
               <Toggle label="Double-check serious findings" hint="Have the model try to disprove major and critical findings before posting them. Fewer false alarms, for about one more request per review." checked={form.doubleCheck} onChange={(v) => set('doubleCheck', v)} disabled={!isAdmin} />
-              <Toggle label="Learn from feedback" hint={`Tell the model which findings were dismissed${repo.private ? ' or voted down' : ''} here, so it leaves out similar ones.`} checked={form.learnFromFeedback} onChange={(v) => set('learnFromFeedback', v)} disabled={!isAdmin} />
+              <Toggle label="Learn from feedback" hint={`Tell the model which findings were dismissed${isPrivate ? ' or voted down' : ''} here, so it leaves out similar ones.`} checked={form.learnFromFeedback} onChange={(v) => set('learnFromFeedback', v)} disabled={!isAdmin} />
               <Toggle label="Follow the repository's guidelines" hint="Add AGENTS.md, or CLAUDE.md if there is none, to the prompt." checked={form.includeGuidelines} onChange={(v) => set('includeGuidelines', v)} disabled={!isAdmin} />
             </div>
           </div>

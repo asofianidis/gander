@@ -2,7 +2,7 @@ import { QueryClient, keepPreviousData, queryOptions } from '@tanstack/react-que
 import { isUnfinished } from './compare'
 import type {
   AlertSettings, Analytics, AuditPage, AuthStatus, ComparisonDetail, ComparisonItem, GitHubStatus, ModelInfo, ModelPrice, Prompt, PromptVersion, Provider,
-  Repository, ReviewDetail, ReviewItem, Settings, User,
+  Repository, RepositorySettings, ReviewDetail, ReviewItem, Settings, User,
 } from './types'
 
 export class ApiError extends Error {
@@ -66,6 +66,7 @@ export const queries = {
   users: queryOptions({ queryKey: ['users'], queryFn: () => api.get<User[]>('/users') }),
   github: queryOptions({ queryKey: ['github'], queryFn: () => api.get<GitHubStatus>('/github') }),
   repositories: queryOptions({ queryKey: ['repositories'], queryFn: () => api.get<Repository[]>('/repositories') }),
+  repositoryDefaults: queryOptions({ queryKey: ['repository-defaults'], queryFn: () => api.get<RepositorySettings>('/repository-defaults') }),
   repository: (id: number) =>
     queryOptions({ queryKey: ['repositories', id], queryFn: () => api.get<Repository>(`/repositories/${id}`) }),
   providers: queryOptions({ queryKey: ['providers'], queryFn: () => api.get<Provider[]>('/providers') }),

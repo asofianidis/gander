@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Gander.Api.Data;
 using Gander.Api.GitHub;
 using Gander.Api.Reviews;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -112,5 +113,30 @@ public class GitHubTests
         Assert.Equal(TimeSpan.FromHours(1), await app.WithDbAsync(db => PullRequestPoller.IntervalAsync(db, default)));
         (await admin.PutAsJsonAsync("/api/settings", new { pollingEnabled = true, pollIntervalMinutes = 7 })).EnsureSuccessStatusCode();
         Assert.Equal(TimeSpan.FromMinutes(7), await app.WithDbAsync(db => PullRequestPoller.IntervalAsync(db, default)));
+    }
+
+    [Fact]
+    public async Task New_repositories_start_with_the_defaults_and_existing_ones_can_be_given_them()
+    {
+        await using var app = new GanderFactory();
+        var admin = await app.CreateReadyAsync(r => r.MaxComments = 7);
+        var defaults = (await admin.GetFromJsonAsync<RepositorySettings>("/api/repository-defaults", GanderFactory.Json))!;
+        Assert.Equal((false, 20, true), (defaults.Enabled, defaults.MaxComments, defaults.LearnFromFeedback));
+        (await admin.PutAsJsonAsync("/api/repository-defaults", defaults with { Enabled = true, MaxComments = 3, BlockOn = Severity.Critical, ProviderId = 1, Model = "m" }, GanderFactory.Json)).EnsureSuccessStatusCode();
+        // Settings that point at something deleted since must not break syncing.
+        await app.WithDbAsync(db => db.Providers.ExecuteDeleteAsync());
+
+        app.GitHub.Repositories.Add(new GhRepository(101, "acme/open", false, "main"));
+        (await admin.PostAsync("/api/github/sync", null)).EnsureSuccessStatusCode();
+        async Task<Repository> GetAsync(string name) => await app.WithDbAsync(db => db.Repositories.AsNoTracking().SingleAsync(r => r.FullName == name));
+        var open = await GetAsync("acme/open");
+        Assert.Equal((true, 3, Severity.Critical, true, null), (open.Enabled, open.MaxComments, open.BlockOn!.Value, open.CollaboratorsOnly, open.ProviderId));
+        Assert.True(open.EnabledAt > DateTime.UtcNow.AddMinutes(-1));
+        Assert.Equal(7, (await GetAsync("acme/widgets")).MaxComments);
+
+        (await admin.PostAsJsonAsync("/api/repositories/bulk", new { ids = new[] { 1, open.Id }, enabled = false })).EnsureSuccessStatusCode();
+        Assert.Equal((false, 7), ((await GetAsync("acme/widgets")).Enabled, (await GetAsync("acme/widgets")).MaxComments));
+        (await admin.PostAsJsonAsync("/api/repositories/bulk", new { ids = new[] { 1 }, useDefaults = true })).EnsureSuccessStatusCode();
+        Assert.Equal((false, 3), ((await GetAsync("acme/widgets")).Enabled, (await GetAsync("acme/widgets")).MaxComments));
     }
 }

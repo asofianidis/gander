@@ -30,6 +30,8 @@ Open http://localhost:8080 and create the admin account. The checklist on the ov
 3. **Add an AI provider** and pick a model.
 4. **Turn on a repository.** Pull requests opened from then on are reviewed.
 
+With many repositories, set up **Defaults** on the Repositories page first. New repositories start with them, including whether they are reviewed at all, and you can apply them to several existing ones at once.
+
 On a public server, set `GANDER_SETUPTOKEN` before the first start so nobody else can create the admin account.
 
 ### Server requirements
