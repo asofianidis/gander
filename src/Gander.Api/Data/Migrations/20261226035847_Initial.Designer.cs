@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Gander.Api.Data.Migrations
 {
     [DbContext(typeof(GanderDb))]
-    [Migration("20261226035346_Initial")]
+    [Migration("20261226035847_Initial")]
     partial class Initial
     {
         /// <inheritdoc />
@@ -302,9 +302,6 @@ namespace Gander.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
-                    b.Property<bool>("Accessible")
-                        .HasColumnType("INTEGER");
-
                     b.Property<bool>("CollaboratorsOnly")
                         .HasColumnType("INTEGER");
 
@@ -332,7 +329,7 @@ namespace Gander.Api.Data.Migrations
                     b.Property<bool>("IncludeFileContext")
                         .HasColumnType("INTEGER");
 
-                    b.Property<int>("InstallationId")
+                    b.Property<int?>("InstallationId")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("MaxComments")
@@ -549,8 +546,7 @@ namespace Gander.Api.Data.Migrations
                     b.HasOne("Gander.Api.Data.Installation", "Installation")
                         .WithMany("Repositories")
                         .HasForeignKey("InstallationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Gander.Api.Data.Prompt", "Prompt")
                         .WithMany()

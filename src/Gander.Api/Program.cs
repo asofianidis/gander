@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Gander.Api.Auth;
 using Gander.Api.Data;
+using Gander.Api.GitHub;
 using Gander.Api.Infrastructure;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
@@ -29,6 +30,9 @@ services.AddOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagem
         o.XmlRepository = new Microsoft.AspNetCore.DataProtection.Repositories.FileSystemXmlRepository(
             Directory.CreateDirectory(Path.Combine(DataDir(sp), "keys")), sp.GetRequiredService<ILoggerFactory>()));
 services.AddSingleton<SecretProtector>();
+services.AddMemoryCache();
+services.AddHttpClient<GitHubClient>();
+services.AddScoped<GitHubConnection>();
 
 services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false)));
@@ -69,6 +73,7 @@ app.UseRateLimiter();
 
 app.MapGet("/healthz", () => "ok");
 app.MapAuth();
+app.MapGitHubWebhook();
 
 // Everything in this group needs a session, and every write needs an admin.
 var api = app.MapGroup("/api").RequireAuthorization().AddEndpointFilter(async (context, next) =>
@@ -79,6 +84,8 @@ var api = app.MapGroup("/api").RequireAuthorization().AddEndpointFilter(async (c
         : Results.Problem("Only admins can make changes.", statusCode: 403);
 });
 api.MapUsers();
+api.MapGitHub();
+api.MapRepositories();
 
 app.Map("/api/{**path}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");

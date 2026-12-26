@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gander.Api.Data;
+using Gander.Api.GitHub;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,12 +22,20 @@ public class GanderFactory : WebApplicationFactory<Program>
 
     private readonly string _dir = Directory.CreateTempSubdirectory("gander-tests").FullName;
     public string? SetupToken { get; init; }
+    public FakeGitHub GitHub { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("DataDir", _dir);
         if (SetupToken is not null) builder.UseSetting("SetupToken", SetupToken);
+        builder.ConfigureServices(services =>
+            services.AddHttpClient<GitHubClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeGitHub.Handler(GitHub)));
     }
+
+    /// <summary>Connects the fake app, which has one installation with one repository.</summary>
+    public async Task ConnectGitHubAsync(HttpClient admin) =>
+        (await admin.PostAsJsonAsync("/api/github/app",
+            new { appId = 1, privateKey = FakeGitHub.PrivateKey, webhookSecret = FakeGitHub.WebhookSecret })).EnsureSuccessStatusCode();
 
     public async Task<HttpClient> CreateAdminAsync()
     {

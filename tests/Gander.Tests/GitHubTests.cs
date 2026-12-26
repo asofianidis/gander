@@ -1,0 +1,103 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Gander.Api.GitHub;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+
+namespace Gander.Tests;
+
+public class GitHubTests
+{
+    [Fact]
+    public async Task Manifest_flow_connects_an_app()
+    {
+        await using var app = new GanderFactory();
+        var admin = await app.CreateAdminAsync();
+
+        var response = await admin.PostAsJsonAsync("/api/github/manifest", new { publicUrl = "https://gander.example.com/", organization = "acme" });
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var action = new Uri(json.GetProperty("action").GetString()!);
+        Assert.Equal("/organizations/acme/settings/apps/new", action.AbsolutePath);
+        Assert.Equal("https://gander.example.com/api/webhooks/github",
+            json.GetProperty("manifest").GetProperty("hook_attributes").GetProperty("url").GetString());
+
+        var noRedirect = app.CreateDefaultClient(new Uri("http://localhost"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await noRedirect.GetAsync("/api/github/callback?code=abc" + action.Query.Replace('?', '&'))).StatusCode);
+
+        await admin.GetAsync("/api/github/callback?code=abc" + action.Query.Replace('?', '&'));
+        var status = await admin.GetFromJsonAsync<JsonElement>("/api/github");
+        Assert.Equal("gander-x", status.GetProperty("app").GetProperty("slug").GetString());
+        Assert.True(status.GetProperty("app").GetProperty("webhookActive").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Forged_callback_state_is_rejected()
+    {
+        await using var app = new GanderFactory();
+        var admin = await app.CreateAdminAsync();
+        await admin.GetAsync("/api/github/callback?code=abc&state=forged");
+        Assert.Equal(0, await app.WithDbAsync(db => db.GitHubApps.CountAsync()));
+    }
+
+    [Fact]
+    public async Task Private_instances_use_polling_instead_of_webhooks()
+    {
+        await using var app = new GanderFactory();
+        var admin = await app.CreateAdminAsync();
+        var response = await admin.PostAsJsonAsync("/api/github/manifest", new { publicUrl = "http://localhost:8080" });
+        var manifest = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("manifest");
+        Assert.False(manifest.TryGetProperty("hook_attributes", out _));
+        Assert.True(await app.WithDbAsync(async db => (await db.Settings.SingleAsync()).PollingEnabled));
+    }
+
+    [Theory]
+    [InlineData("https://gander.example.com", true)]
+    [InlineData("http://localhost:8080", false)]
+    [InlineData("http://192.168.1.4", false)]
+    [InlineData("http://gander:8080", false)]
+    [InlineData("http://203.0.113.9", true)]
+    public void Detects_addresses_github_can_reach(string url, bool expected) =>
+        Assert.Equal(expected, GitHubEndpoints.IsPublic(new Uri(url)));
+
+    [Fact]
+    public async Task Sync_keeps_settings_when_access_is_lost_and_regained()
+    {
+        await using var app = new GanderFactory();
+        var admin = await app.CreateAdminAsync();
+        await app.ConnectGitHubAsync(admin);
+        var repo = Assert.Single((await admin.GetFromJsonAsync<List<RepositoryDto>>("/api/repositories", GanderFactory.Json))!);
+        Assert.True(repo.Accessible);
+        (await admin.PutAsJsonAsync($"/api/repositories/{repo.Id}", repo.Settings with { Enabled = true, MaxComments = 7 }, GanderFactory.Json))
+            .EnsureSuccessStatusCode();
+
+        app.GitHub.Repositories.Clear();
+        (await app.CreateClient().SendAsync(FakeGitHub.Webhook("installation_repositories", new { action = "removed" }))).EnsureSuccessStatusCode();
+        repo = await admin.GetFromJsonAsync<RepositoryDto>($"/api/repositories/{repo.Id}", GanderFactory.Json);
+        Assert.False(repo!.Accessible);
+
+        app.GitHub.Repositories.Add(new GhRepository(100, "acme/renamed", false, "trunk"));
+        (await admin.PostAsync("/api/github/sync", null)).EnsureSuccessStatusCode();
+        repo = await admin.GetFromJsonAsync<RepositoryDto>($"/api/repositories/{repo.Id}", GanderFactory.Json);
+        Assert.Equal(("acme/renamed", true, 7), (repo!.FullName, repo.Accessible, repo.Settings.MaxComments));
+    }
+
+    [Fact]
+    public async Task Webhooks_with_a_bad_signature_are_rejected()
+    {
+        await using var app = new GanderFactory();
+        await app.ConnectGitHubAsync(await app.CreateAdminAsync());
+        var response = await app.CreateClient().SendAsync(FakeGitHub.Webhook("installation", new { action = "created" }, "wrong"));
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Credentials_are_encrypted_at_rest()
+    {
+        await using var app = new GanderFactory();
+        await app.ConnectGitHubAsync(await app.CreateAdminAsync());
+        var stored = await app.WithDbAsync(db => db.GitHubApps.SingleAsync());
+        Assert.DoesNotContain("PRIVATE KEY", stored.EncryptedPrivateKey);
+        Assert.NotEqual(FakeGitHub.WebhookSecret, stored.EncryptedWebhookSecret);
+    }
+}

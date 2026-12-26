@@ -1,0 +1,29 @@
+namespace Gander.Api.GitHub;
+
+// Subsets of GitHub's REST payloads. Names map to snake_case.
+
+public record GhAccount(string Login, string Type, string? AvatarUrl);
+public record GhAppInfo(long Id, string Slug, string Name, GhAccount Owner, string HtmlUrl);
+public record GhAppCredentials(long Id, string Slug, string Name, GhAccount Owner, string HtmlUrl, string Pem, string? WebhookSecret);
+public record GhInstallation(long Id, GhAccount Account, DateTime? SuspendedAt);
+public record GhRepository(long Id, string FullName, bool Private, string? DefaultBranch);
+public record GhInstallationRepositories(List<GhRepository> Repositories);
+public record GhToken(string Token, DateTime ExpiresAt);
+
+public record GhRef(string Sha, string Ref);
+public record GhPull(
+    int Number, string Title, string? Body, string State, bool Draft, string HtmlUrl, GhAccount User,
+    string AuthorAssociation, GhRef Head, GhRef Base, DateTime CreatedAt, int Additions, int Deletions);
+public record GhFile(string Filename, string Status, int Additions, int Deletions, string? Patch, string? PreviousFilename);
+
+public record GhReviewComment(string Path, int Line, string Side, string Body, int? StartLine, string? StartSide);
+public record GhCreateReview(string CommitId, string Body, string Event, List<GhReviewComment> Comments);
+public record GhCreatedReview(long Id);
+public record GhReactions([property: System.Text.Json.Serialization.JsonPropertyName("+1")] int PlusOne,
+    [property: System.Text.Json.Serialization.JsonPropertyName("-1")] int MinusOne);
+public record GhPostedComment(long Id, string Body, GhReactions? Reactions);
+
+public record GhIssue(int Number, System.Text.Json.JsonElement? PullRequest);
+public record GhIssueComment(long Id, string Body, string AuthorAssociation, GhAccount User);
+public record GhWebhookPayload(
+    string? Action, GhRepository? Repository, GhPull? PullRequest, GhIssue? Issue, GhIssueComment? Comment);
