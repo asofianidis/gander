@@ -1,5 +1,7 @@
 services:
   gander:
+    # Published for each release. "docker compose up --build" builds it from the source here instead.
+    image: ghcr.io/asofianidis/gander:latest
     build: .
     restart: unless-stopped
     ports:
