@@ -6,5 +6,5 @@ export const SessionContext = createContext<User | null>(null)
 export function useSession() {
   const user = use(SessionContext)
   if (!user) throw new Error('useSession needs a signed-in user')
-  return { user, isAdmin: user.role === 'admin' }
+  return { user, isAdmin: user.role === 'admin', canReview: user.canReview }
 }

@@ -19,6 +19,13 @@ public class User
     public string PasswordHash { get; set; } = "";
     public UserRole Role { get; set; }
 
+    /// <summary>Lets a member start and cancel reviews and update findings. Admins always can.</summary>
+    public bool CanReview { get; set; }
+
+    /// <summary>When false, a member only sees the repositories listed. Admins see everything.</summary>
+    public bool AllRepositories { get; set; } = true;
+    public List<Repository> Repositories { get; set; } = [];
+
     /// <summary>Changes whenever the password does, which signs out every other session.</summary>
     public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

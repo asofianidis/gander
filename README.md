@@ -79,6 +79,16 @@ Spend is an estimate based on the prices in Settings. Anthropic list prices are 
 
 Set a **monthly budget** in Settings to stop reviews when estimated spend reaches it. Models without a price do not count towards it.
 
+## People
+
+Add people in Settings. Admins can change everything. Members can only look, unless you let them run reviews, and you can limit them to some repositories.
+
+If no admin can sign in, reset a password on the server:
+
+```bash
+docker compose exec gander dotnet Gander.Api.dll reset-password you@example.com
+```
+
 ## Configuration
 
 Almost everything is set in the app. These environment variables cover the rest:

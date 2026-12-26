@@ -3,10 +3,10 @@ import { Trash2 } from 'lucide-react'
 import { type SubmitEvent, useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 import { useSession } from '../components/session'
-import { Badge, Button, Card, ErrorNote, Field, Input, Loaded, PageHeader, Select, Toggle } from '../components/ui'
+import { Badge, Button, Card, Dialog, ErrorNote, Field, Input, Loaded, PageHeader, Select, Toggle } from '../components/ui'
 import { api, queries } from '../lib/api'
 import { formatCost } from '../lib/format'
-import type { ModelPrice, Settings } from '../lib/types'
+import type { ModelPrice, Role, Settings, User } from '../lib/types'
 
 export function SettingsPage() {
   const settings = useQuery(queries.settings)
@@ -35,12 +35,13 @@ function Team() {
   const client = useQueryClient()
   const users = useQuery(queries.users)
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<User | null>(null)
   const refresh = () => client.invalidateQueries({ queryKey: ['users'] })
   const add = useMutation({ mutationFn: (body: object) => api.post('/users', body), onSuccess: () => { setAdding(false); return refresh() } })
   const remove = useMutation({ mutationFn: (id: number) => api.delete(`/users/${id}`), onSuccess: refresh })
 
   return (
-    <Card title="Team" description="Admins can change everything. Members can only look." actions={isAdmin && !adding && <Button onClick={() => setAdding(true)}>Add person</Button>}>
+    <Card title="Team" description="Admins can change everything. Members can look, and run reviews if you allow it." actions={isAdmin && !adding && <Button onClick={() => setAdding(true)}>Add person</Button>}>
       <ErrorNote error={remove.error} />
       <Loaded query={users}>
         {(items) => (
@@ -49,6 +50,7 @@ function Team() {
               <li key={u.id} className="flex items-center gap-3 py-2.5">
                 <span className="min-w-0 flex-1"><span className="block truncate font-medium">{u.name}</span><span className="block truncate text-muted">{u.email}</span></span>
                 <Badge>{u.role === 'admin' ? 'Admin' : 'Member'}</Badge>
+                {isAdmin && u.id !== me.id && <Button variant="ghost" aria-label={`Edit ${u.name}`} onClick={() => setEditing(u)}>Edit</Button>}
                 {isAdmin && u.id !== me.id && (
                   <button type="button" aria-label={`Remove ${u.name}`} className="rounded-md p-2 text-muted hover:bg-sunken hover:text-bad" onClick={() => confirm(`Remove ${u.name}?`) && remove.mutate(u.id)}>
                     <Trash2 className="size-4" aria-hidden />
@@ -73,7 +75,63 @@ function Team() {
           <div className="flex gap-2"><Button type="submit" variant="primary" pending={add.isPending}>Add person</Button><Button variant="ghost" onClick={() => setAdding(false)}>Cancel</Button></div>
         </form>
       )}
+      {editing && <EditPerson user={editing} onClose={() => setEditing(null)} />}
     </Card>
+  )
+}
+
+function EditPerson({ user, onClose }: { user: User; onClose: () => void }) {
+  const client = useQueryClient()
+  const repositories = useQuery(queries.repositories)
+  const [role, setRole] = useState<Role>(user.role)
+  const [canReview, setCanReview] = useState(user.canReview)
+  const [ids, setIds] = useState(user.repositoryIds)
+  const save = useMutation({
+    mutationFn: () => api.put(`/users/${user.id}`, { role, canReview, repositoryIds: role === 'admin' ? null : ids }),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['users'] })
+      onClose()
+    },
+  })
+  const reset = useMutation({ mutationFn: (body: object) => api.post(`/users/${user.id}/password`, body) })
+  const pick = (id: number, on: boolean) => setIds((current) => (on ? [...(current ?? []), id] : (current ?? []).filter((x) => x !== id)))
+
+  return (
+    <Dialog title={user.name} onClose={onClose}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+        <Field label="Role" hint="Changing it signs them out.">
+          <Select value={role} onChange={(e) => setRole(e.target.value as Role)}><option value="member">Member</option><option value="admin">Admin</option></Select>
+        </Field>
+        {role === 'member' && (
+          <>
+            <Toggle label="Can run reviews" hint="Start and cancel reviews, and mark findings as fixed or dismissed." checked={canReview} onChange={setCanReview} />
+            <Toggle label="Can see every repository" checked={ids === null} onChange={(all) => setIds(all ? null : [])} />
+            {ids !== null && (
+              <Loaded query={repositories}>
+                {(all) => (
+                  <fieldset className="max-h-48 space-y-1 overflow-y-auto rounded-md border border-line p-2">
+                    <legend className="sr-only">Repositories they can see</legend>
+                    {all.map((r) => (
+                      <label key={r.id} className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 hover:bg-sunken">
+                        <input type="checkbox" className="accent-ink" checked={ids.includes(r.id)} onChange={(e) => pick(r.id, e.target.checked)} />
+                        <span className="truncate">{r.fullName}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+              </Loaded>
+            )}
+          </>
+        )}
+        <ErrorNote error={save.error} />
+        <Button type="submit" variant="primary" pending={save.isPending}>Save</Button>
+      </form>
+      <form className="mt-5 space-y-4 border-t border-line pt-5" onSubmit={(e) => { const form = e.currentTarget; reset.mutate(formValues(e), { onSuccess: () => form.reset() }) }}>
+        <Field label="New password" hint="At least 10 characters. This signs them out, so share it with them."><Input name="password" type="password" autoComplete="new-password" minLength={10} required /></Field>
+        <ErrorNote error={reset.error} />
+        <div className="flex items-center gap-3"><Button type="submit" pending={reset.isPending}>Reset password</Button>{reset.isSuccess && <span role="status" className="text-good">Password reset.</span>}</div>
+      </form>
+    </Dialog>
   )
 }
 

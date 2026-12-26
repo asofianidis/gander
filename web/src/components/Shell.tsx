@@ -48,7 +48,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="hidden items-center justify-between gap-2 border-t border-line p-4 lg:flex">
           <div className="min-w-0">
             <p className="truncate font-medium">{user.name}</p>
-            <p className="truncate text-xs text-muted">{user.role === 'admin' ? 'Admin' : 'Member, read only'}</p>
+            <p className="truncate text-xs text-muted">{user.role === 'admin' ? 'Admin' : user.canReview ? 'Member, can run reviews' : 'Member, read only'}</p>
           </div>
           <button type="button" onClick={() => logout.mutate()} aria-label="Sign out" className="rounded-md p-2 text-muted hover:bg-sunken">
             <LogOut className="size-4" aria-hidden />
