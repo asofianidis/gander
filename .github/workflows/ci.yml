@@ -52,3 +52,7 @@ jobs:
           docker compose run --rm -T --entrypoint sh gander -c 'rm -f /data/gander.db* && tar xzf - -C /data' < gander.tar.gz
           docker compose up -d
           curl --retry 20 --retry-delay 1 --retry-all-errors -fsS http://localhost:8080/api/auth/status | grep '"needsSetup":false'
+      - name: Upgrade a server, then go back from a version that does not start
+        run: |
+          docker compose down
+          scripts/test-upgrade.sh
