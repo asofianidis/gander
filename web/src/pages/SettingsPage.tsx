@@ -21,6 +21,7 @@ export function SettingsPage() {
         <Loaded query={settings}>{(s) => <Budget settings={s} />}</Loaded>
         <Loaded query={alerts}>{(a) => <Alerts alerts={a} />}</Loaded>
         <Loaded query={prices}>{(p) => <Prices prices={p} />}</Loaded>
+        <Loaded query={settings}>{(s) => <Retention settings={s} />}</Loaded>
         <Password />
       </div>
     </>
@@ -276,6 +277,28 @@ function Prices({ prices }: { prices: ModelPrice[] }) {
         </form>
       </Card>
     </div>
+  )
+}
+
+function Retention({ settings }: { settings: Settings }) {
+  const { isAdmin } = useSession()
+  const client = useQueryClient()
+  const [days, setDays] = useState(settings.retentionDays)
+  const save = useMutation({ mutationFn: () => api.put('/settings', { ...settings, retentionDays: days }), onSuccess: () => client.invalidateQueries({ queryKey: ['settings'] }) })
+  const options = [...new Set([30, 90, 180, 365, ...(settings.retentionDays ? [settings.retentionDays] : [])])].sort((a, b) => a - b)
+  return (
+    <Card title="Old reviews" description="Finding text and summaries can quote code. Removing them keeps the numbers on the dashboard, pull request titles, file paths and the comments on GitHub.">
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+        <Field label="Remove the text of reviews" hint="Counted from the last review of the pull request. This cannot be undone, and applies within an hour of saving.">
+          <Select disabled={!isAdmin} className="!w-48" value={days ?? ''} onChange={(e) => { save.reset(); setDays(e.target.value ? Number(e.target.value) : null) }}>
+            <option value="">Never</option>
+            {options.map((d) => <option key={d} value={d}>After {d} days</option>)}
+          </Select>
+        </Field>
+        <ErrorNote error={save.error} />
+        {isAdmin && <Button type="submit" pending={save.isPending}>{save.isSuccess ? 'Saved' : 'Save'}</Button>}
+      </form>
+    </Card>
   )
 }
 

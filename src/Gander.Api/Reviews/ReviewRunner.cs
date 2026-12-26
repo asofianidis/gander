@@ -153,7 +153,7 @@ public class ReviewRunner(
 
         var previous = review.DryRun ? [] : await db.Findings.Include(f => f.Review)
             .Where(f => f.Review.RepositoryId == repo.Id && f.Review.PrNumber == review.PrNumber && !f.Review.DryRun
-                        && f.ReviewId != review.Id && f.Review.Status == ReviewStatus.Completed && f.State != FindingState.Fixed)
+                        && f.ReviewId != review.Id && f.Review.Status == ReviewStatus.Completed && f.Review.TextRemovedAt == null && f.State != FindingState.Fixed)
             .OrderByDescending(f => f.Id).Take(100).ToListAsync(ct);
 
         var rejected = await RejectedAsync(review, ct);
@@ -312,8 +312,9 @@ public class ReviewRunner(
         if (review.Trigger != ReviewTrigger.Push || review.DryRun) return null;
         var last = await db.Reviews.Where(r => r.RepositoryId == review.RepositoryId && r.PrNumber == review.PrNumber && !r.DryRun
                 && r.Id < review.Id && r.Status == ReviewStatus.Completed)
-            .OrderByDescending(r => r.Id).Select(r => new { r.HeadSha, r.SkippedFiles }).FirstOrDefaultAsync(ct);
-        if (last is null || await github.ListChangedSinceAsync(review.Repository, last.HeadSha, review.HeadSha, ct) is not { } changed) return null;
+            .OrderByDescending(r => r.Id).Select(r => new { r.HeadSha, r.SkippedFiles, r.TextRemovedAt }).FirstOrDefaultAsync(ct);
+        // What it found is gone, so start over instead of building on it.
+        if (last is not { TextRemovedAt: null } || await github.ListChangedSinceAsync(review.Repository, last.HeadSha, review.HeadSha, ct) is not { } changed) return null;
 
         review.SinceSha = last.HeadSha;
         changed.UnionWith(SkippedFile.Parse(last.SkippedFiles).Where(f => f.Pending).Select(f => f.Path));
@@ -415,7 +416,7 @@ public class ReviewRunner(
         var votes = repo.Private;
         return await db.Findings.AsNoTracking()
             .Where(f => f.Review.RepositoryId == repo.Id && f.Review.PrNumber != review.PrNumber && f.Review.QueuedAt >= since
-                && !f.Review.DryRun && f.Review.Status == ReviewStatus.Completed
+                && !f.Review.DryRun && f.Review.Status == ReviewStatus.Completed && f.Review.TextRemovedAt == null
                 && (f.State == FindingState.Dismissed || (votes && f.State == FindingState.Open && f.ThumbsDown > f.ThumbsUp)))
             .OrderByDescending(f => f.Id).Take(20).ToListAsync(ct);
     }

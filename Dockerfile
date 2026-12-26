@@ -23,4 +23,5 @@ USER app
 ENV GANDER_DATADIR=/data ASPNETCORE_HTTP_PORTS=8080
 VOLUME /data
 EXPOSE 8080
+HEALTHCHECK --interval=1m --timeout=10s --start-period=1m CMD ["dotnet", "Gander.Api.dll", "healthcheck"]
 ENTRYPOINT ["dotnet", "Gander.Api.dll"]

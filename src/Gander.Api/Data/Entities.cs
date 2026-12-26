@@ -46,6 +46,9 @@ public class InstanceSettings
     /// <summary>Null means no limit.</summary>
     public double? MonthlyBudgetUsd { get; set; }
 
+    /// <summary>Days before the text of a review is removed. Null keeps it.</summary>
+    public int? RetentionDays { get; set; }
+
     /// <summary>Null means alerts are off.</summary>
     public AlertService? AlertService { get; set; }
     public string? EncryptedAlertUrl { get; set; }
@@ -255,6 +258,9 @@ public class Review
     public DateTime QueuedAt { get; set; } = DateTime.UtcNow;
     public DateTime? StartedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
+
+    /// <summary>Set once the summary and the text of the findings are gone. See <see cref="Retention"/>.</summary>
+    public DateTime? TextRemovedAt { get; set; }
 
     public List<Finding> Findings { get; set; } = [];
 }

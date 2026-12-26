@@ -167,6 +167,10 @@ To report a vulnerability, use [GitHub's private reporting](https://github.com/a
 
 Everything is in the `gander-data` volume. Stop the container before copying it.
 
+By default reviews are kept for good. Finding text can quote code, so Settings can remove it after a while. The numbers behind the dashboard stay. Backups you made earlier still have the text.
+
+`/healthz` answers 200 while the app can read its database, and 503 when it cannot. The container uses it to report its own health.
+
 ```bash
 git pull
 docker compose up -d --build

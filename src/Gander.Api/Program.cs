@@ -15,6 +15,8 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
+if (args is ["healthcheck"]) return await HealthCheck.AskAsync();
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddEnvironmentVariables("GANDER_");
 
@@ -57,6 +59,8 @@ services.AddSingleton<ReplySignal>();
 services.AddScoped<ReplyRunner>();
 services.AddHostedService<ReplyWorker>();
 services.AddHostedService<FeedbackSync>();
+services.AddScoped<Retention>();
+services.AddHostedService<RetentionWorker>();
 services.AddSingleton<PullRequestPoller>();
 services.AddHostedService(sp => sp.GetRequiredService<PullRequestPoller>());
 
@@ -93,8 +97,7 @@ if (args is ["reset-password", var email])
 {
     var password = await AuthEndpoints.ResetPasswordAsync(app.Services, email);
     Console.WriteLine(password is null ? $"Nobody has the email {email}." : $"New password for {email}: {password}");
-    Environment.ExitCode = password is null ? 1 : 0;
-    return;
+    return password is null ? 1 : 0;
 }
 
 app.UseExceptionHandler();
@@ -105,7 +108,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 
-app.MapGet("/healthz", () => "ok");
+app.MapHealthCheck();
 app.MapAuth();
 app.MapGitHubWebhook();
 
@@ -131,5 +134,6 @@ app.Map("/api/{**path}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
 
 app.Run();
+return 0;
 
 public partial class Program;
