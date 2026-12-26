@@ -111,6 +111,9 @@ public class Repository
     /// <summary>Fails the check on GitHub while a finding at least this severe is open. Null never does.</summary>
     public Severity? BlockOn { get; set; }
 
+    /// <summary>Tells the model which kinds of findings people here rejected.</summary>
+    public bool LearnFromFeedback { get; set; } = true;
+
     /// <summary>Answers people who reply to a finding.</summary>
     public bool ReplyToComments { get; set; } = true;
 

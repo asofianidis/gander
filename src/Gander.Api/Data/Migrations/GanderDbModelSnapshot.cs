@@ -363,6 +363,11 @@ namespace Gander.Api.Data.Migrations
                     b.Property<int?>("InstallationId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("LearnFromFeedback")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
                     b.Property<int>("MaxComments")
                         .HasColumnType("INTEGER");
 

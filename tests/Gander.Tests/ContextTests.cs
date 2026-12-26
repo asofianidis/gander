@@ -8,14 +8,15 @@ public class ContextTests
 {
     private const string Patch = "@@ -1,2 +1,2 @@ public class Billing\n-public decimal ComputeTotal(int a)\n+public decimal ComputeTotal(int a, int b)\n }";
 
-    private static async Task<Review> ReviewAsync(GanderFactory app, Action<Repository>? configure = null)
+    private static async Task<Review> ReviewAsync(GanderFactory app, Action<Repository>? configure = null, Action<GanderDb>? seed = null)
     {
         await app.CreateReadyAsync(configure);
+        await app.WithDbAsync(db => { seed?.Invoke(db); return db.SaveChangesAsync(); });
         app.GitHub.AddPull(1);
         app.GitHub.Files[1] = [new GhFile("src/Billing.cs", "modified", 1, 1, Patch, null), new GhFile("docs/a.md", "added", 1, 0, "@@ -0,0 +1 @@\n+x", null)];
         (await app.CreateClient().SendAsync(FakeGitHub.Webhook("pull_request",
             new { action = "opened", repository = app.GitHub.Repositories[0], pull_request = app.GitHub.Pulls[1] }))).EnsureSuccessStatusCode();
-        return Assert.Single(await app.DrainAsync());
+        return Assert.Single(await app.DrainAsync(), r => r.PrNumber == 1);
     }
 
     [Fact]
@@ -92,4 +93,29 @@ public class ContextTests
     [InlineData(" def untouched_function():", null)]
     public void Finds_the_names_a_change_touches(string line, string? expected) =>
         Assert.Equal(expected is null ? [] : [expected], RelatedCode.Symbols(line));
+
+    [Theory]
+    [InlineData(true, true, new[] { "Dismissed one", "Voted down" })]
+    [InlineData(false, true, new[] { "Dismissed one" })]
+    [InlineData(true, false, new string[0])]
+    public async Task Rejected_findings_are_shown_to_the_model(bool isPrivate, bool enabled, string[] expected)
+    {
+        await using var app = new GanderFactory();
+        await ReviewAsync(app, r =>
+        {
+            (r.Private, r.LearnFromFeedback) = (isPrivate, enabled);
+        }, db => db.Reviews.Add(new Review
+        {
+            RepositoryId = 1, PrNumber = 7, PrTitle = "t", PrAuthor = "a", PrUrl = "u", HeadSha = "s", Status = ReviewStatus.Completed,
+            Findings =
+            [
+                new Finding { Path = "p", Title = "Dismissed one", Body = "b", State = FindingState.Dismissed },
+                new Finding { Path = "p", Title = "Voted down", Body = "b", ThumbsDown = 2, ThumbsUp = 1 },
+                new Finding { Path = "p", Title = "Liked", Body = "b", ThumbsUp = 1 },
+            ],
+        }));
+        var user = app.Ai.Requests.Single().User;
+        Assert.Equal(expected, new[] { "Dismissed one", "Voted down", "Liked" }.Where(user.Contains));
+        Assert.Equal(expected.Length > 0, user.Contains("<rejected_before>"));
+    }
 }

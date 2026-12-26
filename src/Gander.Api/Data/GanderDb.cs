@@ -49,6 +49,7 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
         {
             e.HasIndex(r => r.GitHubId).IsUnique();
             e.Property(r => r.IncludeGuidelines).HasDefaultValue(true).HasSentinel(true);
+            e.Property(r => r.LearnFromFeedback).HasDefaultValue(true).HasSentinel(true);
             e.Property(r => r.ReplyToComments).HasDefaultValue(true).HasSentinel(true);
             e.Property(r => r.IncludeRelatedCode).HasDefaultValue(true).HasSentinel(true);
             e.HasOne(r => r.Installation).WithMany(i => i.Repositories).OnDelete(DeleteBehavior.SetNull);

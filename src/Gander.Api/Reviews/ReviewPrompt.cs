@@ -83,7 +83,8 @@ public static class ReviewPrompt
         $"{prompt.Trim()}\n\n{(repository.Length > 0 ? $"## About this repository\n\n{repository.Trim()}\n\n" : "")}{OutputRules}";
 
     public static string BuildUser(GhPull pull, string repository, IReadOnlyList<ReviewFile> files, IReadOnlyList<Finding> previous, int part, int parts,
-        string? sinceSha = null, IReadOnlyCollection<string>? unchanged = null, IReadOnlyList<RelatedCode.Use>? related = null)
+        string? sinceSha = null, IReadOnlyCollection<string>? unchanged = null, IReadOnlyList<RelatedCode.Use>? related = null,
+        IReadOnlyList<Finding>? rejected = null)
     {
         var text = new StringBuilder();
         text.Append("<pull_request>\n")
@@ -108,6 +109,13 @@ public static class ReviewPrompt
             text.Append("\n<related_code>\nUnchanged code elsewhere in the repository that mentions names this change touches. If the change breaks it, report that on the changed line responsible.\n");
             foreach (var use in related) text.Append($"\n{use.Path}, using {use.Symbol}:\n{use.Snippet}\n");
             text.Append("</related_code>\n");
+        }
+
+        if (rejected?.Count > 0)
+        {
+            text.Append("\n<rejected_before>\nFindings on other pull requests that this team did not find useful. Leave out similar points, unless this one is a security hole, loses data or causes an outage.\n");
+            foreach (var f in rejected) text.Append($"- {f.Severity} {f.Category} in {f.Path}: {f.Title}\n");
+            text.Append("</rejected_before>\n");
         }
 
         if (previous.Count > 0)
