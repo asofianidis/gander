@@ -2,7 +2,7 @@
 
 Self-hosted AI code review for GitHub pull requests. When a pull request opens, Gander sends the diff to the model you chose, with the prompt you wrote, and posts what it finds as inline comments.
 
-It runs on your server, with your own Anthropic, OpenAI or AWS Bedrock account. Code goes from GitHub to your server to your model provider, and nowhere else.
+It runs on your server, with your own Anthropic, OpenAI or AWS Bedrock account. Code goes from GitHub to your server to your model provider, and nowhere else, unless you turn on [alerts](#alerts).
 
 ![The overview dashboard, showing reviews, findings and spend per day](docs/overview.png)
 
@@ -112,6 +112,10 @@ Spend is an estimate based on the prices in Settings. Anthropic list prices are 
 
 Set a **monthly budget** in Settings to stop reviews when estimated spend reaches it. Models without a price do not count towards it.
 
+## Alerts
+
+Gander can post to a Slack or Microsoft Teams channel about critical findings, reviews that failed, and the budget reaching 80% and running out. Set it up in Settings with an incoming webhook (Slack) or a workflow that posts when a webhook request is received (Teams). Messages include repository names, pull request titles and finding titles, so pick a channel whose members may see those.
+
 ## People
 
 Add people in Settings. Admins can change everything. Members can only look, unless you let them run reviews, and you can limit them to some repositories.
@@ -189,6 +193,7 @@ cd web && npm run check      # Lint, test and build the frontend
 | `src/Gander.Api/Reviews` | Queue, prompt building, diff parsing and posting |
 | `src/Gander.Api/Ai` | Provider clients |
 | `src/Gander.Api/GitHub` | GitHub App, webhooks and repository sync |
+| `src/Gander.Api/Alerts` | Slack and Teams messages |
 | `src/Gander.Api/Analytics` | Dashboard data and reaction sync |
 | `web/src` | React admin app |
 

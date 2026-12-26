@@ -28,6 +28,7 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
         builder.Properties<ReviewTrigger>().HaveConversion<string>();
         builder.Properties<ReviewStatus>().HaveConversion<string>();
         builder.Properties<FindingState>().HaveConversion<string>();
+        builder.Properties<AlertService>().HaveConversion<string>();
         builder.Properties<Variant>().HaveConversion<string>();
         builder.Properties<RiskLevel>().HaveConversion<string>();
         builder.Properties<FindingCategory>().HaveConversion<string>();
@@ -42,6 +43,12 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
             // The sentinel lets a false value be saved in spite of the default, which is for accounts that already exist.
             e.Property(u => u.AllRepositories).HasDefaultValue(true).HasSentinel(true);
             e.HasMany(u => u.Repositories).WithMany().UsingEntity("UserRepositories");
+        });
+        model.Entity<InstanceSettings>(e =>
+        {
+            e.Property(s => s.AlertOnCritical).HasDefaultValue(true).HasSentinel(true);
+            e.Property(s => s.AlertOnFailure).HasDefaultValue(true).HasSentinel(true);
+            e.Property(s => s.AlertOnBudget).HasDefaultValue(true).HasSentinel(true);
         });
         model.Entity<Installation>().HasIndex(i => i.GitHubId).IsUnique();
         model.Entity<ModelPrice>().HasIndex(p => p.Model).IsUnique();

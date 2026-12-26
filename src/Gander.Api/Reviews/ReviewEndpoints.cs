@@ -125,6 +125,8 @@ public static class ReviewEndpoints
             if (req.PollIntervalMinutes is < 1 or > 1440) throw new UserFacingException("Check every 1 to 1440 minutes.");
             if (req.MonthlyBudgetUsd is <= 0) throw new UserFacingException("The monthly budget must be more than zero. Leave it empty for no limit.");
             var settings = await db.Settings.SingleAsync();
+            // A different budget deserves its own warnings.
+            if (settings.MonthlyBudgetUsd != req.MonthlyBudgetUsd) settings.LastBudgetAlert = null;
             (settings.PollingEnabled, settings.PollIntervalMinutes, settings.MonthlyBudgetUsd) = (req.PollingEnabled, req.PollIntervalMinutes, req.MonthlyBudgetUsd);
             await db.SaveChangesAsync();
             return Results.NoContent();

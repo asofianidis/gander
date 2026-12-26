@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Gander.Api.Ai;
+using Gander.Api.Alerts;
 using Gander.Api.Data;
 using Gander.Api.GitHub;
 using Gander.Api.Infrastructure;
@@ -10,7 +11,7 @@ namespace Gander.Api.Replies;
 
 /// <summary>Answers one comment in a thread that started with a finding.</summary>
 public class ReplyRunner(
-    GanderDb db, GitHubClient github, ModelChoice models, SpendBudget budget, FindingTracker tracker, CheckRuns checks, ILogger<ReplyRunner> log)
+    GanderDb db, GitHubClient github, ModelChoice models, SpendBudget budget, FindingTracker tracker, CheckRuns checks, AlertSender alerts, ILogger<ReplyRunner> log)
 {
     private const string Marker = "<!-- gander:reply -->";
     private const string Command = "/gander";
@@ -53,6 +54,7 @@ public class ReplyRunner(
             .SetProperty(r => r.InputTokens, r => r.InputTokens + answer.InputTokens)
             .SetProperty(r => r.OutputTokens, r => r.OutputTokens + answer.OutputTokens)
             .SetProperty(r => r.CostUsd, r => r.CostUsd + cost), ct);
+        await alerts.CheckBudgetAsync(ct);
 
         ModelReply parsed;
         try { parsed = ReplyPrompt.Parse(answer.Text); }
