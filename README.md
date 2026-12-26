@@ -200,7 +200,21 @@ To report a vulnerability, use [GitHub's private reporting](https://github.com/a
 
 ## Backups and upgrades
 
-Everything is in the `gander-data` volume. Stop the container before copying it.
+Everything is in the `gander-data` volume. To back it up while Gander runs:
+
+```bash
+docker compose exec -T gander dotnet Gander.Api.dll backup > gander.tar.gz
+```
+
+To go back to a backup:
+
+```bash
+docker compose stop
+docker compose run --rm -T --entrypoint sh gander -c 'rm -f /data/gander.db* && tar xzf - -C /data' < gander.tar.gz
+docker compose up -d
+```
+
+The file holds the encryption keys along with the database, so keep it as safe as a password.
 
 By default reviews are kept for good. Finding text can quote code, so Settings can remove it after a while. The numbers behind the dashboard stay. Backups you made earlier still have the text.
 

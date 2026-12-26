@@ -89,4 +89,27 @@ public class OperationsTests
         Assert.Equal("success", app.GitHub.Checks.Last(c => c.Sha == "sha9").Conclusion);
         Assert.Empty((await admin.GetFromJsonAsync<ReviewDetail>($"/api/reviews/{latest.Id}", GanderFactory.Json))!.EarlierFindings);
     }
+
+    [Fact]
+    public async Task A_backup_holds_the_database_and_its_keys()
+    {
+        await using var app = new GanderFactory();
+        await app.CreateReadyAsync();
+        var dir = Path.GetDirectoryName(await app.WithDbAsync(db => Task.FromResult(db.Database.GetDbConnection().DataSource)))!;
+        using var archive = new MemoryStream();
+        await Backup.WriteAsync(dir, archive);
+        archive.Position = 0;
+        var restored = Directory.CreateTempSubdirectory("gander-restore").FullName;
+        await System.Formats.Tar.TarFile.ExtractToDirectoryAsync(new System.IO.Compression.GZipStream(archive, System.IO.Compression.CompressionMode.Decompress), restored, false);
+        Assert.NotEmpty(Directory.GetFiles(Path.Combine(restored, "keys")));
+        await using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={restored}/gander.db;Pooling=False"))
+        {
+            await db.OpenAsync();
+            await using var command = db.CreateCommand();
+            command.CommandText = "SELECT FullName FROM Repositories";
+            Assert.Equal("acme/widgets", await command.ExecuteScalarAsync());
+        }
+        Assert.Empty(Directory.GetFiles(dir, "backup-*"));
+        Directory.Delete(restored, true);
+    }
 }
