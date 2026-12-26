@@ -4,7 +4,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gander.Api.Reviews;
 
-/// <summary>Finds new pull requests on instances GitHub cannot send webhooks to.</summary>
+/// <summary>
+/// Finds new pull requests on instances GitHub cannot send webhooks to. Elsewhere it looks once after starting and then
+/// every hour, because GitHub does not send a webhook again when nobody was there to answer.
+/// </summary>
 public class PullRequestPoller(IServiceScopeFactory scopes, ILogger<PullRequestPoller> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -16,8 +19,7 @@ public class PullRequestPoller(IServiceScopeFactory scopes, ILogger<PullRequestP
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                var settings = await scope.ServiceProvider.GetRequiredService<GanderDb>().Settings.AsNoTracking().SingleAsync(ct);
-                if (!settings.PollingEnabled || DateTime.UtcNow - last < TimeSpan.FromMinutes(settings.PollIntervalMinutes)) continue;
+                if (await IntervalAsync(scope.ServiceProvider.GetRequiredService<GanderDb>(), ct) is not { } interval || DateTime.UtcNow - last < interval) continue;
                 last = DateTime.UtcNow;
                 await PollAsync(scope.ServiceProvider, ct);
             }
@@ -27,6 +29,14 @@ public class PullRequestPoller(IServiceScopeFactory scopes, ILogger<PullRequestP
                 log.LogError(e, "Polling failed");
             }
         }
+    }
+
+    /// <returns>Null when checking is off and webhooks were never set up, so nobody expects anything to happen.</returns>
+    public static async Task<TimeSpan?> IntervalAsync(GanderDb db, CancellationToken ct)
+    {
+        var settings = await db.Settings.AsNoTracking().SingleAsync(ct);
+        if (settings.PollingEnabled) return TimeSpan.FromMinutes(settings.PollIntervalMinutes);
+        return await db.GitHubApps.AnyAsync(a => a.WebhookActive, ct) ? TimeSpan.FromHours(1) : null;
     }
 
     public async Task PollAsync(IServiceProvider services, CancellationToken ct)

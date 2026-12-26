@@ -36,6 +36,8 @@ On a public server, set `GANDER_SETUPTOKEN` before the first start so nobody els
 
 No. With a public HTTPS address, GitHub notifies Gander and reviews start right away. On localhost or a private network, Gander checks for new pull requests every five minutes. It picks the right mode from the URL you enter when connecting GitHub, and you can change it in Settings.
 
+With a public address, Gander also looks for pull requests it missed when it starts and once an hour, so a restart or an upgrade does not lose any. Comments made while it is down are not picked up.
+
 To move to a public address later, disconnect GitHub and connect it again with the new URL. Settings and history are kept.
 
 Behind a reverse proxy, set `BEHIND_PROXY=true` so sign-in limits and secure cookies work from the real client address. Only do this if the proxy is the only way in.
