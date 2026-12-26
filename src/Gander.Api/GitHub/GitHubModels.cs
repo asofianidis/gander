@@ -21,6 +21,8 @@ public record GhPull(
 }
 public record GhFile(string Filename, string Status, int Additions, int Deletions, string? Patch, string? PreviousFilename);
 
+public record GhComparison(string Status, List<GhFile>? Files);
+
 public record GhReviewComment(string Path, int Line, string Side, string Body, int? StartLine, string? StartSide);
 public record GhCreateReview(string CommitId, string Body, string Event, List<GhReviewComment> Comments);
 public record GhCreatedReview(long Id);

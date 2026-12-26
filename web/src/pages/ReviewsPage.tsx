@@ -43,6 +43,8 @@ export function ReviewsPage() {
           <option value="completed">Reviewed</option>
           <option value="failed">Failed</option>
           <option value="superseded">Replaced</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="skipped">Over budget</option>
         </Select>
         <Select aria-label="Risk" className="!w-auto" value={get('risk')} onChange={(e) => set('risk', e.target.value)}>
           <option value="">Any risk</option>

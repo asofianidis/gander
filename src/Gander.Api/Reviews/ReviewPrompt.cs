@@ -78,12 +78,18 @@ public static class ReviewPrompt
 
     public static string BuildSystem(string prompt) => $"{prompt.Trim()}\n\n{OutputRules}";
 
-    public static string BuildUser(GhPull pull, string repository, IReadOnlyList<ReviewFile> files, IReadOnlyList<Finding> previous, int part, int parts)
+    public static string BuildUser(GhPull pull, string repository, IReadOnlyList<ReviewFile> files, IReadOnlyList<Finding> previous, int part, int parts,
+        string? sinceSha = null, IReadOnlyCollection<string>? unchanged = null)
     {
         var text = new StringBuilder();
         text.Append("<pull_request>\n")
             .Append($"Repository: {repository}\nTitle: {pull.Title}\nAuthor: {pull.Author}\nMerging {pull.Head.Ref} into {pull.Base.Ref}\n");
         if (parts > 1) text.Append($"This is part {part} of {parts} of a large pull request. Review only the files shown here.\n");
+        if (sinceSha is not null)
+        {
+            text.Append($"Everything was reviewed at commit {sinceSha}. Only files changed since then are shown.\n");
+            if (unchanged?.Count > 0) text.Append($"Also in this pull request, reviewed before: {string.Join(", ", unchanged.Take(100))}\n");
+        }
         text.Append($"\n<description>\n{(string.IsNullOrWhiteSpace(pull.Body) ? "(none)" : pull.Body.Trim())}\n</description>\n");
 
         foreach (var file in files)

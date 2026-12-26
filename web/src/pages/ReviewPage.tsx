@@ -32,6 +32,10 @@ function Detail({ detail }: { detail: ReviewDetail }) {
       void navigate(`/reviews/${id}`)
     },
   })
+  const cancel = useMutation({
+    mutationFn: () => api.post(`/reviews/${review.id}/cancel`),
+    onSettled: () => client.invalidateQueries({ queryKey: ['reviews'] }),
+  })
   const active = review.status === 'queued' || review.status === 'running'
 
   return (
@@ -42,13 +46,14 @@ function Detail({ detail }: { detail: ReviewDetail }) {
         actions={
           <>
             {isAdmin && !active && <Button pending={rerun.isPending} onClick={() => rerun.mutate()}>Review again</Button>}
+            {isAdmin && active && <Button pending={cancel.isPending} onClick={() => cancel.mutate()}>Cancel review</Button>}
             <a href={review.prUrl} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3.5 font-medium hover:bg-sunken">
               View on GitHub <ExternalLink className="size-3.5" aria-hidden />
             </a>
           </>
         }
       />
-      <div className="mb-4 empty:hidden"><ErrorNote error={rerun.error} /></div>
+      <div className="mb-4 empty:hidden"><ErrorNote error={rerun.error ?? cancel.error} /></div>
 
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_17rem]">
         <div className="min-w-0 space-y-5">
@@ -104,6 +109,7 @@ const skipReasons: Record<SkipReason, string> = {
   tooLarge: 'Too large',
   overLimit: 'Over the size limit for one review',
   failed: 'The model did not answer',
+  budget: 'The monthly budget ran out',
   noText: 'Binary or renamed',
   ignored: 'Ignored',
 }

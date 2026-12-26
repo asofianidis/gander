@@ -22,6 +22,9 @@ public class FakeGitHub
     public ConcurrentQueue<GhCreateReview> Reviews { get; } = new();
     public ConcurrentQueue<GhPostedComment> Comments { get; } = new();
 
+    /// <summary>Files changed between two commits, keyed "from...to". Anything else is answered as if history was rewritten.</summary>
+    public ConcurrentDictionary<string, string[]> Comparisons { get; } = new();
+
     /// <summary>Comments in the conversation, as opposed to on a line of code.</summary>
     public ConcurrentQueue<string> Conversation { get; } = new();
 
@@ -70,6 +73,10 @@ public class FakeGitHub
             if (path.EndsWith("/access_tokens")) return Ok(new GhToken("tok", DateTime.UtcNow.AddHours(1)));
             if (path == "/installation/repositories") return Ok(new GhInstallationRepositories(hub.Repositories));
             if (path.EndsWith("/reactions")) return Ok(new { id = 1 });
+            if ((m = Regex.Match(path, "/compare/(.+)$")).Success)
+                return hub.Comparisons.TryGetValue(m.Groups[1].Value, out var changed)
+                    ? Ok(new GhComparison("ahead", changed.Select(f => new GhFile(f, "modified", 1, 0, null, null)).ToList()))
+                    : Error(HttpStatusCode.NotFound, "Not Found");
             if (path.EndsWith("/pulls")) return Ok(hub.Pulls.Values.ToList());
             if ((m = Regex.Match(path, @"/contents/(.+)$")).Success)
                 return hub.Contents.TryGetValue(m.Groups[1].Value, out var text)

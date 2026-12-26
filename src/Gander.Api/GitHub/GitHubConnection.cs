@@ -70,7 +70,12 @@ public class GitHubConnection(GanderDb db, GitHubClient github, SecretProtector 
                 {
                     if (!repositories.TryGetValue(repo.Id, out var entity))
                     {
-                        entity = new Repository { GitHubId = repo.Id, FullName = repo.FullName };
+                        entity = new Repository
+                        {
+                            GitHubId = repo.Id, FullName = repo.FullName,
+                            // Anyone can open a pull request on a public repository, and each review costs money.
+                            CollaboratorsOnly = !repo.Private,
+                        };
                         repositories[repo.Id] = entity;
                         db.Repositories.Add(entity);
                     }

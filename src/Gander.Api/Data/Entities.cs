@@ -3,7 +3,7 @@ namespace Gander.Api.Data;
 public enum UserRole { Admin, Member }
 public enum ProviderKind { Anthropic, OpenAI, Bedrock }
 public enum ReviewTrigger { Opened, Push, Command, Manual }
-public enum ReviewStatus { Queued, Running, Completed, Failed, Superseded }
+public enum ReviewStatus { Queued, Running, Completed, Failed, Superseded, Cancelled, Skipped }
 public enum RiskLevel { Low, Medium, High }
 
 /// <summary>Ordered from least to most severe so it can be compared against a threshold.</summary>
@@ -31,6 +31,9 @@ public class InstanceSettings
     public string? PublicUrl { get; set; }
     public bool PollingEnabled { get; set; }
     public int PollIntervalMinutes { get; set; } = 5;
+
+    /// <summary>Null means no limit.</summary>
+    public double? MonthlyBudgetUsd { get; set; }
 }
 
 /// <summary>The GitHub App this instance acts as. There is at most one.</summary>
@@ -153,6 +156,9 @@ public class Review
     public required string PrAuthor { get; set; }
     public required string PrUrl { get; set; }
     public required string HeadSha { get; set; }
+
+    /// <summary>Set when only files changed since this commit were reviewed, because the rest already had been.</summary>
+    public string? SinceSha { get; set; }
     public int Additions { get; set; }
     public int Deletions { get; set; }
     public int FilesReviewed { get; set; }

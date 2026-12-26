@@ -34,6 +34,8 @@ const statuses: Record<ReviewStatus, { label: string; icon: typeof Check; tone: 
   running: { label: 'Reviewing', icon: Loader2, tone: 'neutral', spin: true },
   completed: { label: 'Reviewed', icon: Check, tone: 'good' },
   failed: { label: 'Failed', icon: AlertCircle, tone: 'bad' },
+  cancelled: { label: 'Cancelled', icon: CircleSlash, tone: 'neutral' },
+  skipped: { label: 'Over budget', icon: CircleSlash, tone: 'bad' },
   superseded: { label: 'Replaced', icon: CircleSlash, tone: 'neutral' },
 }
 
