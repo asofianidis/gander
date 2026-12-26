@@ -114,7 +114,7 @@ public class BedrockAiClient(AiCredentials credentials) : IAiClient
     private static async Task<T> GuardAsync<T>(Func<Task<T>> action)
     {
         try { return await action(); }
-        catch (AmazonServiceException e) { throw new AiException($"AWS returned an error: {e.Message}", e); }
+        catch (AmazonServiceException e) { throw new AiException($"AWS returned an error: {e.Message}", e, e.Retryable is not null || AiException.IsTransientStatus((int)e.StatusCode)); }
         catch (AmazonClientException e) { throw new AiException($"Could not sign in to AWS: {e.Message}", e); }
     }
 }

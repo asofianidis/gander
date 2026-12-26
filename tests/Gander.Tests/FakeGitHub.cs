@@ -22,6 +22,12 @@ public class FakeGitHub
     public ConcurrentQueue<GhCreateReview> Reviews { get; } = new();
     public ConcurrentQueue<GhPostedComment> Comments { get; } = new();
 
+    /// <summary>Comments in the conversation, as opposed to on a line of code.</summary>
+    public ConcurrentQueue<string> Conversation { get; } = new();
+
+    /// <summary>Called after a review is stored and before GitHub answers.</summary>
+    public Action? OnReviewStored { get; set; }
+
     /// <summary>Makes GitHub reject reviews that carry inline comments, as it does for lines outside the diff.</summary>
     public bool RejectInlineComments { get; set; }
 
@@ -76,6 +82,8 @@ public class FakeGitHub
                 {
                     case "/files": return Ok(hub.Files.GetValueOrDefault(number, []));
                     case "/comments": return Ok(hub.Comments.ToList());
+                    case "/reviews" when request.Method == HttpMethod.Get:
+                        return Ok(hub.Reviews.Select((r, i) => new GhPostedReview(501 + i, r.Body)).ToList());
                     case "/reviews":
                         var review = (await request.Content!.ReadFromJsonAsync<GhCreateReview>(GitHubClient.Json, ct))!;
                         if (hub.RejectInlineComments && review.Comments.Count > 0)
@@ -83,10 +91,17 @@ public class FakeGitHub
                         hub.Reviews.Enqueue(review);
                         foreach (var c in review.Comments)
                             hub.Comments.Enqueue(new GhPostedComment(1000 + hub.Comments.Count, c.Body, new GhReactions(0, 0)));
+                        hub.OnReviewStored?.Invoke();
                         return Ok(new GhCreatedReview(500 + hub.Reviews.Count));
                     default:
                         return hub.Pulls.TryGetValue(number, out var pull) ? Ok(pull) : Error(HttpStatusCode.NotFound, "Not Found");
                 }
+            }
+
+            if (Regex.IsMatch(path, @"/issues/\d+/comments$"))
+            {
+                hub.Conversation.Enqueue((await request.Content!.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("body").GetString()!);
+                return Ok(new { id = 1 });
             }
 
             return Error(HttpStatusCode.NotFound, $"Unexpected request: {path}");

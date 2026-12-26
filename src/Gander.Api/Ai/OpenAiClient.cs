@@ -66,11 +66,11 @@ public partial class OpenAiClient : IAiClient
                 404 => "OpenAI does not recognize that model.",
                 429 => "OpenAI rate limit or quota reached.",
                 _ => $"OpenAI returned an error: {e.Message}",
-            }, e);
+            }, e, AiException.IsTransientStatus(e.Status));
         }
         catch (Exception e) when (e is HttpRequestException or AggregateException or UriFormatException)
         {
-            throw new AiException($"Could not reach the OpenAI endpoint: {e.Message}", e);
+            throw new AiException($"Could not reach the OpenAI endpoint: {e.Message}", e, transient: e is not UriFormatException);
         }
     }
 }

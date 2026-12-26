@@ -46,11 +46,13 @@ public class ReviewWorker(IServiceScopeFactory scopes, ReviewSignal signal, ICon
         var db = scope.ServiceProvider.GetRequiredService<GanderDb>();
         while (true)
         {
-            var id = await db.Reviews.Where(r => r.Status == ReviewStatus.Queued).OrderBy(r => r.Id).Select(r => (int?)r.Id).FirstOrDefaultAsync(ct);
+            var now = DateTime.UtcNow;
+            var id = await db.Reviews.Where(r => r.Status == ReviewStatus.Queued && (r.NextAttemptAt == null || r.NextAttemptAt <= now)).OrderBy(r => r.Id).Select(r => (int?)r.Id).FirstOrDefaultAsync(ct);
             if (id is null) return null;
             // The status check makes this safe when another worker picked the same row.
             var claimed = await db.Reviews.Where(r => r.Id == id && r.Status == ReviewStatus.Queued).ExecuteUpdateAsync(s => s
-                .SetProperty(r => r.Status, ReviewStatus.Running).SetProperty(r => r.StartedAt, DateTime.UtcNow), ct);
+                .SetProperty(r => r.Status, ReviewStatus.Running).SetProperty(r => r.StartedAt, now)
+                .SetProperty(r => r.NextAttemptAt, (DateTime?)null).SetProperty(r => r.Attempts, r => r.Attempts + 1), ct);
             if (claimed == 1) return id;
         }
     }
@@ -59,8 +61,6 @@ public class ReviewWorker(IServiceScopeFactory scopes, ReviewSignal signal, ICon
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GanderDb>();
-        await db.Findings.Where(f => f.Review.Status == ReviewStatus.Running).ExecuteDeleteAsync();
-        await db.Reviews.Where(r => r.Status == ReviewStatus.Running).ExecuteUpdateAsync(s => s
-            .SetProperty(r => r.Status, ReviewStatus.Queued).SetProperty(r => r.InputTokens, 0).SetProperty(r => r.OutputTokens, 0));
+        await db.Reviews.Where(r => r.Status == ReviewStatus.Running).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewStatus.Queued));
     }
 }

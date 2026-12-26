@@ -46,6 +46,8 @@ Comment `/gander review` on a pull request to ask for a review. This works for a
 
 React to a comment with 👍 or 👎 to rate it. Gander reads reactions once an hour for two weeks.
 
+If GitHub or the model provider has a temporary problem, Gander tries again after 1, 4 and 16 minutes. If it still cannot finish, it says so on the pull request. Files it could not cover are listed in the review.
+
 ![A review with three findings](docs/review.png)
 
 ## AI providers

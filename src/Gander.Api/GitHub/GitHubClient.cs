@@ -15,6 +15,10 @@ namespace Gander.Api.GitHub;
 public class GitHubException(HttpStatusCode status, string message) : Exception(message)
 {
     public HttpStatusCode Status => status;
+
+    /// <summary>GitHub reports rate limits as either 403 or 429.</summary>
+    public bool Transient => (int)status >= 500 || status == HttpStatusCode.TooManyRequests
+        || (status == HttpStatusCode.Forbidden && Message.Contains("rate limit", StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>Talks to GitHub as this instance's app, or as one of its installations.</summary>
@@ -79,6 +83,15 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
 
     public async Task<GhCreatedReview> CreateReviewAsync(Repository repo, int number, GhCreateReview review, CancellationToken ct) =>
         await SendAsync<GhCreatedReview>(HttpMethod.Post, $"repos/{repo.FullName}/pulls/{number}/reviews", review, await TokenAsync(repo, ct), ct);
+
+    public async Task<List<GhPostedReview>> ListReviewsAsync(Repository repo, int number, CancellationToken ct) =>
+        await PageAsync<List<GhPostedReview>, GhPostedReview>($"repos/{repo.FullName}/pulls/{number}/reviews", await TokenAsync(repo, ct), x => x, ct);
+
+    /// <summary>Adds a comment to the pull request's conversation.</summary>
+    public async Task CommentAsync(Repository repo, int number, string body, CancellationToken ct)
+    {
+        using var _ = await SendRawAsync(HttpMethod.Post, $"repos/{repo.FullName}/issues/{number}/comments", new { body }, await TokenAsync(repo, ct), null, ct);
+    }
 
     public async Task<List<GhPostedComment>> ListReviewCommentsAsync(Repository repo, int number, CancellationToken ct) =>
         await PageAsync<List<GhPostedComment>, GhPostedComment>($"repos/{repo.FullName}/pulls/{number}/comments",

@@ -379,6 +379,12 @@ namespace Gander.Api.Data.Migrations
                     b.Property<int>("Additions")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Attempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Checkpoint")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("TEXT");
 
@@ -411,6 +417,9 @@ namespace Gander.Api.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Model")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("NextAttemptAt")
                         .HasColumnType("TEXT");
 
                     b.Property<long>("OutputTokens")
@@ -450,6 +459,10 @@ namespace Gander.Api.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Risk")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SkippedFiles")
+                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("StartedAt")

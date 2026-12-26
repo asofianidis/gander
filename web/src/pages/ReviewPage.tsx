@@ -8,7 +8,7 @@ import { useSession } from '../components/session'
 import { Badge, Button, Card, ErrorNote, Loaded, PageHeader } from '../components/ui'
 import { api, queries } from '../lib/api'
 import { capitalize, formatAgo, formatCost, formatDuration, formatNumber, plural, secondsBetween } from '../lib/format'
-import type { Finding, ReviewDetail } from '../lib/types'
+import type { Finding, ReviewDetail, SkipReason } from '../lib/types'
 
 const triggers = { opened: 'Pull request opened', push: 'New commits', command: '/gander review comment', manual: 'Started by hand' }
 
@@ -52,13 +52,16 @@ function Detail({ detail }: { detail: ReviewDetail }) {
 
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_17rem]">
         <div className="min-w-0 space-y-5">
-          {detail.error && <ErrorNote error={detail.error} />}
-          {active && <Card title={review.status === 'queued' ? 'Waiting to start' : 'Reviewing'}><p className="text-muted">This page updates when the review is done.</p></Card>}
+          {detail.error && !detail.nextAttemptAt && <ErrorNote error={detail.error} />}
+          {detail.nextAttemptAt
+            ? <Card title="Waiting to try again"><p className="text-muted">Attempt {detail.attempts} failed. Trying again at {new Date(detail.nextAttemptAt).toLocaleTimeString()}. {detail.error}</p></Card>
+            : active && <Card title={review.status === 'queued' ? 'Waiting to start' : 'Reviewing'}><p className="text-muted">This page updates when the review is done.</p></Card>}
           {review.status === 'superseded' && <Card title="Replaced"><p className="text-muted">The pull request changed or closed before this review was posted.</p></Card>}
           {detail.summary && <Card title="Summary"><Prose>{detail.summary}</Prose></Card>}
           {findings.length > 0 && <h2 className="pt-1 font-semibold">{plural(findings.length, 'finding')}</h2>}
           {findings.map((f) => <FindingCard key={f.id} finding={f} />)}
-          {review.status === 'completed' && findings.length === 0 && <Card title="No findings"><p className="text-muted">Nothing met this repository's severity threshold.</p></Card>}
+          {review.status === 'completed' && findings.length === 0 && detail.filesReviewed > 0 && <Card title="No findings"><p className="text-muted">Nothing met this repository's severity threshold.</p></Card>}
+          {detail.skippedFiles.length > 0 && <SkippedFiles files={detail.skippedFiles} />}
         </div>
 
         <aside className="space-y-5">
@@ -94,6 +97,30 @@ function Detail({ detail }: { detail: ReviewDetail }) {
         </aside>
       </div>
     </>
+  )
+}
+
+const skipReasons: Record<SkipReason, string> = {
+  tooLarge: 'Too large',
+  overLimit: 'Over the size limit for one review',
+  failed: 'The model did not answer',
+  noText: 'Binary or renamed',
+  ignored: 'Ignored',
+}
+
+function SkippedFiles({ files }: { files: ReviewDetail['skippedFiles'] }) {
+  const missed = files.some((f) => f.reason !== 'ignored' && f.reason !== 'noText')
+  return (
+    <Card title={missed ? 'Some files were not reviewed' : 'Skipped files'}>
+      <ul className="space-y-1.5">
+        {files.map((f) => (
+          <li key={f.path} className="flex flex-wrap justify-between gap-x-4">
+            <code className="min-w-0 font-mono text-xs break-all">{f.path}</code>
+            <span className="text-muted">{skipReasons[f.reason]}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
   )
 }
 
