@@ -17,6 +17,9 @@ public static class SingleSignOn
     public static string? Name(IConfiguration config) =>
         string.IsNullOrWhiteSpace(config["Oidc:Authority"]) ? null : config["Oidc:Name"] is { Length: > 0 } name ? name : "single sign-on";
 
+    /// <summary>Only an environment variable can turn passwords off, so whoever runs the server can always turn them back on.</summary>
+    public static bool AllowsPasswords(IConfiguration config) => Name(config) is null || !config.GetValue<bool>("Oidc:DisablePasswords");
+
     public static void AddSingleSignOn(this AuthenticationBuilder auth, IConfiguration config)
     {
         if (Name(config) is null) return;

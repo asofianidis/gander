@@ -13,7 +13,8 @@ namespace Gander.Api.Auth;
 public record SetupRequest(string Email, string Name, string Password, string? SetupToken);
 public record LoginRequest(string Email, string Password);
 public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
-public record CreateUserRequest(string Email, string Name, string Password, UserRole Role);
+/// <param name="Password">Ignored when people can only sign in through the provider.</param>
+public record CreateUserRequest(string Email, string Name, string? Password, UserRole Role);
 public record SetPasswordRequest(string Password);
 
 /// <param name="RepositoryIds">Null for all repositories, including ones added later.</param>
@@ -45,6 +46,7 @@ public static class AuthEndpoints
                 needsSetup = !await db.Users.AnyAsync(),
                 setupTokenRequired = !string.IsNullOrEmpty(config["SetupToken"]),
                 singleSignOn = SingleSignOn.Name(config),
+                passwords = SingleSignOn.AllowsPasswords(config),
                 user = user is null ? null : UserDto.From(user),
             };
         });
@@ -73,8 +75,9 @@ public static class AuthEndpoints
             return UserDto.From(user);
         }).RequireRateLimiting("auth");
 
-        auth.MapPost("/login", async (LoginRequest req, GanderDb db, HttpContext http) =>
+        auth.MapPost("/login", async (LoginRequest req, GanderDb db, IConfiguration config, HttpContext http) =>
         {
+            if (!SingleSignOn.AllowsPasswords(config)) throw new UserFacingException($"Sign in with {SingleSignOn.Name(config)}.", 403);
             var email = Normalize(req.Email);
             var user = await db.Users.SingleOrDefaultAsync(u => u.Email == email);
             var result = Hasher.VerifyHashedPassword(user!, user?.PasswordHash ?? DummyHash, req.Password ?? "");
@@ -116,8 +119,8 @@ public static class AuthEndpoints
             return (await db.Users.Include(u => u.Repositories).Where(u => all || u.Id == me).OrderBy(u => u.CreatedAt).ToListAsync()).Select(UserDto.From);
         });
 
-        api.MapPost("/users", async (CreateUserRequest req, GanderDb db) =>
-            UserDto.From(await AddUserAsync(db, req.Email, req.Name, req.Password, req.Role))).WithMetadata(new Audited("Added a person"));
+        api.MapPost("/users", async (CreateUserRequest req, GanderDb db, IConfiguration config) =>
+            UserDto.From(await AddUserAsync(db, req.Email, req.Name, SingleSignOn.AllowsPasswords(config) ? req.Password : RandomNumberGenerator.GetHexString(64), req.Role))).WithMetadata(new Audited("Added a person"));
 
         api.MapPut("/users/{id:int}", async (int id, UpdateUserRequest req, GanderDb db, ClaimsPrincipal principal) =>
         {
@@ -190,7 +193,7 @@ public static class AuthEndpoints
     public static int? UserId(this ClaimsPrincipal principal) =>
         int.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
 
-    private static async Task<User> AddUserAsync(GanderDb db, string email, string name, string password, UserRole role)
+    private static async Task<User> AddUserAsync(GanderDb db, string email, string name, string? password, UserRole role)
     {
         email = Normalize(email);
         if (!System.Net.Mail.MailAddress.TryCreate(email, out _)) throw new UserFacingException("Enter a valid email address.");
@@ -199,7 +202,7 @@ public static class AuthEndpoints
         if (await db.Users.AnyAsync(u => u.Email == email)) throw new UserFacingException("That email is already in use.", 409);
 
         var user = new User { Email = email, Name = name.Trim(), Role = role };
-        user.PasswordHash = Hasher.HashPassword(user, password);
+        user.PasswordHash = Hasher.HashPassword(user, password!);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         return user;

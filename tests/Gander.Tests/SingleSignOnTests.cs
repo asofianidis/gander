@@ -106,4 +106,16 @@ public class SingleSignOnTests
         await using var app = new GanderFactory();
         Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync("/api/auth/oidc")).StatusCode);
     }
+
+    [Theory]
+    [InlineData("https://sso.test", HttpStatusCode.Forbidden)]
+    [InlineData("", HttpStatusCode.OK)] // Without a provider, nobody could get in.
+    public async Task Passwords_can_be_turned_off_when_there_is_a_provider(string authority, HttpStatusCode expected)
+    {
+        await using var app = new GanderFactory { Settings = new() { ["Oidc:Authority"] = authority, ["Oidc:ClientId"] = "gander", ["Oidc:ClientSecret"] = "s", ["Oidc:DisablePasswords"] = "true" } };
+        var admin = await app.CreateAdminAsync();
+        Assert.Equal(expected, (await app.CreateClient().PostAsJsonAsync("/api/auth/login", new { email = GanderFactory.Email, password = GanderFactory.Password })).StatusCode);
+        var added = await admin.PostAsJsonAsync("/api/users", new { email = "b@example.com", name = "B", role = "member" });
+        Assert.Equal(expected == HttpStatusCode.OK ? HttpStatusCode.BadRequest : HttpStatusCode.OK, added.StatusCode);
+    }
 }

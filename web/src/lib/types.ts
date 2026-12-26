@@ -26,6 +26,8 @@ export interface AuthStatus {
   setupTokenRequired: boolean
   /** What to call the sign-in provider, or null when there is none. */
   singleSignOn: string | null
+  /** False when people can only sign in through the provider. */
+  passwords: boolean
   user: User | null
 }
 

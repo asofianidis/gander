@@ -10,6 +10,7 @@ import type { AlertSettings, ModelPrice, Role, Settings, User } from '../lib/typ
 
 export function SettingsPage() {
   const { isAdmin } = useSession()
+  const passwords = usePasswords()
   const settings = useQuery(queries.settings)
   const prices = useQuery(queries.prices)
   const alerts = useQuery(queries.alerts)
@@ -23,11 +24,14 @@ export function SettingsPage() {
         <Loaded query={alerts}>{(a) => <Alerts alerts={a} />}</Loaded>
         <Loaded query={prices}>{(p) => <Prices prices={p} />}</Loaded>
         <Loaded query={settings}>{(s) => <Retention settings={s} />}</Loaded>
-        <Password />
+        {passwords && <Password />}
       </div>
     </>
   )
 }
+
+/** False when people can only sign in through the provider. */
+const usePasswords = () => useQuery(queries.auth).data?.passwords ?? true
 
 const formValues = (e: SubmitEvent<HTMLFormElement>) => {
   e.preventDefault()
@@ -38,6 +42,7 @@ function Team() {
   const { user: me, isAdmin } = useSession()
   const client = useQueryClient()
   const users = useQuery(queries.users)
+  const passwords = usePasswords()
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<User | null>(null)
   const refresh = () => client.invalidateQueries({ queryKey: ['users'] })
@@ -70,9 +75,11 @@ function Team() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Name"><Input name="name" required autoFocus /></Field>
             <Field label="Email"><Input name="email" type="email" required /></Field>
-            <Field label="Password" hint="At least 10 characters. Share it with them, and they can change it here.">
-              <Input name="password" type="password" autoComplete="new-password" minLength={10} required />
-            </Field>
+            {passwords && (
+              <Field label="Password" hint="At least 10 characters. Share it with them, and they can change it here.">
+                <Input name="password" type="password" autoComplete="new-password" minLength={10} required />
+              </Field>
+            )}
             <Field label="Role"><Select name="role" defaultValue="member"><option value="member">Member</option><option value="admin">Admin</option></Select></Field>
           </div>
           <ErrorNote error={add.error} />
@@ -87,6 +94,7 @@ function Team() {
 function EditPerson({ user, onClose }: { user: User; onClose: () => void }) {
   const client = useQueryClient()
   const repositories = useQuery(queries.repositories)
+  const passwords = usePasswords()
   const [role, setRole] = useState<Role>(user.role)
   const [canReview, setCanReview] = useState(user.canReview)
   const [ids, setIds] = useState(user.repositoryIds)
@@ -130,11 +138,13 @@ function EditPerson({ user, onClose }: { user: User; onClose: () => void }) {
         <ErrorNote error={save.error} />
         <Button type="submit" variant="primary" pending={save.isPending}>Save</Button>
       </form>
-      <form className="mt-5 space-y-4 border-t border-line pt-5" onSubmit={(e) => { const form = e.currentTarget; reset.mutate(formValues(e), { onSuccess: () => form.reset() }) }}>
-        <Field label="New password" hint="At least 10 characters. This signs them out, so share it with them."><Input name="password" type="password" autoComplete="new-password" minLength={10} required /></Field>
-        <ErrorNote error={reset.error} />
-        <div className="flex items-center gap-3"><Button type="submit" pending={reset.isPending}>Reset password</Button>{reset.isSuccess && <span role="status" className="text-good">Password reset.</span>}</div>
-      </form>
+      {passwords && (
+        <form className="mt-5 space-y-4 border-t border-line pt-5" onSubmit={(e) => { const form = e.currentTarget; reset.mutate(formValues(e), { onSuccess: () => form.reset() }) }}>
+          <Field label="New password" hint="At least 10 characters. This signs them out, so share it with them."><Input name="password" type="password" autoComplete="new-password" minLength={10} required /></Field>
+          <ErrorNote error={reset.error} />
+          <div className="flex items-center gap-3"><Button type="submit" pending={reset.isPending}>Reset password</Button>{reset.isSuccess && <span role="status" className="text-good">Password reset.</span>}</div>
+        </form>
+      )}
     </Dialog>
   )
 }
