@@ -68,6 +68,7 @@ export interface RepositorySettings {
   maxComments: number
   ignorePaths: string
   blockOn: Severity | null
+  replyToComments: boolean
 }
 
 export interface Repository {

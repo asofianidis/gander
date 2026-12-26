@@ -124,6 +124,8 @@ namespace Gander.Api.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("GitHubCommentId");
+
                     b.HasIndex("ReviewId");
 
                     b.ToTable("Findings");
@@ -379,6 +381,11 @@ namespace Gander.Api.Data.Migrations
                     b.Property<int?>("ProviderId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("ReplyToComments")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
                     b.Property<bool>("ReviewBots")
                         .HasColumnType("INTEGER");
 
@@ -535,6 +542,37 @@ namespace Gander.Api.Data.Migrations
                     b.ToTable("Reviews");
                 });
 
+            modelBuilder.Entity("Gander.Api.Data.ThreadReply", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Done")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("FindingId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("GitHubCommentId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FindingId");
+
+                    b.HasIndex("GitHubCommentId")
+                        .IsUnique();
+
+                    b.ToTable("ThreadReplies");
+                });
+
             modelBuilder.Entity("Gander.Api.Data.User", b =>
                 {
                     b.Property<int>("Id")
@@ -662,6 +700,17 @@ namespace Gander.Api.Data.Migrations
                     b.Navigation("Provider");
 
                     b.Navigation("Repository");
+                });
+
+            modelBuilder.Entity("Gander.Api.Data.ThreadReply", b =>
+                {
+                    b.HasOne("Gander.Api.Data.Finding", "Finding")
+                        .WithMany()
+                        .HasForeignKey("FindingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Finding");
                 });
 
             modelBuilder.Entity("UserRepositories", b =>

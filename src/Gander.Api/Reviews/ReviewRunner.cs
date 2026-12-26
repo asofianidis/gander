@@ -12,7 +12,7 @@ namespace Gander.Api.Reviews;
 
 /// <summary>Runs one review from start to finish.</summary>
 public class ReviewRunner(
-    GanderDb db, GitHubClient github, IAiClientFactory ai, SecretProtector secrets, ReviewSignal signal, SpendBudget budget, FindingTracker tracker, CheckRuns checks,
+    GanderDb db, GitHubClient github, ModelChoice models, ReviewSignal signal, SpendBudget budget, FindingTracker tracker, CheckRuns checks,
     RunningReviews running, IConfiguration config, ILogger<ReviewRunner> log)
 {
     // Roughly 60-80K tokens. Models find more in a few focused passes than in one enormous one.
@@ -268,11 +268,8 @@ public class ReviewRunner(
                 var reply = await client.CompleteAsync(request, ct);
                 review.InputTokens += reply.InputTokens;
                 review.OutputTokens += reply.OutputTokens;
-                // Providers often append a snapshot date. Anything else means another model answered.
-                var answeredBy = reply.Model.StartsWith(model) ? model : reply.Model;
-                review.Model = answeredBy;
-                var price = await db.ModelPrices.AsNoTracking().SingleOrDefaultAsync(p => p.Model == answeredBy, ct);
-                cost = price is null ? null : cost + (reply.InputTokens * price.InputPerMillion + reply.OutputTokens * price.OutputPerMillion) / 1e6;
+                (review.Model, var price) = await models.PriceAsync(model, reply, ct);
+                cost += price;
                 review.CostUsd = cost;
 
                 try
@@ -331,12 +328,9 @@ public class ReviewRunner(
 
     private async Task<(IAiClient Client, string Model, string? Effort)> ModelAsync(Review review, CancellationToken ct)
     {
-        var id = review.Repository.ProviderId;
-        var provider = await db.Providers.SingleOrDefaultAsync(p => id == null ? p.IsDefault : p.Id == id, ct)
-            ?? throw new UserFacingException("Add an AI provider before running reviews.");
-        var model = (id is null ? null : review.Repository.Model) ?? provider.DefaultModel;
+        var (client, provider, model) = await models.ForAsync(review.Repository.ProviderId, review.Repository.Model, ct);
         (review.Provider, review.ProviderKind, review.Model) = (provider, provider.Kind, model);
-        return (ai.Create(ProviderEndpoints.Credentials(provider, secrets)), model, provider.Effort);
+        return (client, model, provider.Effort);
     }
 
     /// <summary>

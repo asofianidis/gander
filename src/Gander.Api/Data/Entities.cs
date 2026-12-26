@@ -111,6 +111,9 @@ public class Repository
     /// <summary>Fails the check on GitHub while a finding at least this severe is open. Null never does.</summary>
     public Severity? BlockOn { get; set; }
 
+    /// <summary>Answers people who reply to a finding.</summary>
+    public bool ReplyToComments { get; set; } = true;
+
     /// <summary>Newline-separated globs.</summary>
     public string IgnorePaths { get; set; } = "";
 }
@@ -254,4 +257,16 @@ public class Finding
     public string? FixedInSha { get; set; }
     public int ThumbsUp { get; set; }
     public int ThumbsDown { get; set; }
+}
+
+/// <summary>Somebody's reply to a finding on GitHub, for Gander to answer.</summary>
+public class ThreadReply
+{
+    public int Id { get; set; }
+    public int FindingId { get; set; }
+    public Finding Finding { get; set; } = null!;
+    public long GitHubCommentId { get; set; }
+    public bool Done { get; set; }
+    public string? Error { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

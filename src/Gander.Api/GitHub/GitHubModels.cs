@@ -31,9 +31,9 @@ public record GhCreatedReview(long Id);
 public record GhPostedReview(long Id, string? Body);
 public record GhReactions([property: System.Text.Json.Serialization.JsonPropertyName("+1")] int PlusOne,
     [property: System.Text.Json.Serialization.JsonPropertyName("-1")] int MinusOne);
-public record GhPostedComment(long Id, string Body, GhReactions? Reactions);
+public record GhPostedComment(long Id, string Body, GhReactions? Reactions, long? InReplyToId = null, GhAccount? User = null);
 
 public record GhIssue(int Number, System.Text.Json.JsonElement? PullRequest);
-public record GhIssueComment(long Id, string Body, string AuthorAssociation, GhAccount User);
+public record GhIssueComment(long Id, string Body, string AuthorAssociation, GhAccount? User, long? InReplyToId = null);
 public record GhWebhookPayload(
     string? Action, GhRepository? Repository, GhPull? PullRequest, GhIssue? Issue, GhIssueComment? Comment);

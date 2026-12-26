@@ -34,9 +34,10 @@ public class GitHubConnection(GanderDb db, GitHubClient github, SecretProtector 
     }
 
     /// <summary>Apps made by an earlier version lack what later features need, and only their owner can add it.</summary>
-    private static IEnumerable<string> Missing(GhInstallation installation)
+    private static IEnumerable<string> Missing(GhInstallation installation, bool webhookActive)
     {
         if (installation.Permissions is { } p && p.GetValueOrDefault("checks") != "write") yield return "Checks: Read and write";
+        if (webhookActive && installation.Events?.Contains("pull_request_review_comment") == false) yield return "the Pull request review comment event";
     }
 
     public async Task SyncAsync(CancellationToken ct)
@@ -45,6 +46,7 @@ public class GitHubConnection(GanderDb db, GitHubClient github, SecretProtector 
         await SyncLock.WaitAsync(ct);
         try
         {
+            var webhookActive = await db.GitHubApps.AnyAsync(a => a.WebhookActive, ct);
             var remote = await github.ListInstallationsAsync(ct);
             var local = await db.Installations.Include(i => i.Repositories).ToListAsync(ct);
             var repositories = await db.Repositories.ToDictionaryAsync(r => r.GitHubId, ct);
@@ -64,7 +66,7 @@ public class GitHubConnection(GanderDb db, GitHubClient github, SecretProtector 
                 installation.AccountType = item.Account.Type;
                 installation.AvatarUrl = item.Account.AvatarUrl;
                 installation.Suspended = item.SuspendedAt is not null;
-                installation.MissingAccess = string.Join('\n', Missing(item));
+                installation.MissingAccess = string.Join('\n', Missing(item, webhookActive));
                 // GitHub refuses tokens for suspended installations, so keep what we already know.
                 if (installation.Suspended) continue;
 

@@ -39,6 +39,8 @@ public class FakeGitHub
     /// <summary>Commit and conclusion of each check run, in order. Null while in progress.</summary>
     public List<(string Sha, string? Conclusion, string? Title)> Checks { get; } = [];
 
+    public List<string> Events { get; } = ["pull_request", "issue_comment", "pull_request_review_comment"];
+
     /// <summary>What the installation may do. Without write access to checks, creating one is refused.</summary>
     public Dictionary<string, string> Permissions { get; } = new() { ["checks"] = "write" };
 
@@ -98,7 +100,7 @@ public class FakeGitHub
             if (path.StartsWith("/app-manifests/"))
                 return Ok(new GhAppCredentials(7, "gander-x", "Gander x", Owner, "https://github.com/apps/gander-x", PrivateKey, WebhookSecret));
             if (path == "/app") return Ok(new GhAppInfo(1, "gander-test", "Gander test", Owner, "https://github.com/apps/gander-test"));
-            if (path == "/app/installations") return Ok(new[] { new GhInstallation(10, Owner, null, hub.Permissions) });
+            if (path == "/app/installations") return Ok(new[] { new GhInstallation(10, Owner, null, hub.Permissions, hub.Events) });
             if (path.EndsWith("/access_tokens")) return Ok(new GhToken("tok", DateTime.UtcNow.AddHours(1)));
             if (path == "/installation/repositories") return Ok(new GhInstallationRepositories(hub.Repositories));
             if (path.EndsWith("/reactions")) return Ok(new { id = 1 });
@@ -156,6 +158,12 @@ public class FakeGitHub
                     hub.Checks[index] = (hub.Checks[index].Sha, run.GetProperty("conclusion").GetString(), run.GetProperty("output").GetProperty("title").GetString());
                     return Ok(new { id = 1 });
                 }
+            }
+            if ((m = Regex.Match(path, @"/comments/(\d+)/replies$")).Success)
+            {
+                var body = (await request.Content!.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("body").GetString()!;
+                hub.Comments.Enqueue(new GhPostedComment(5000 + hub.Comments.Count, body, null, long.Parse(m.Groups[1].Value), new GhAccount("gander[bot]", "Bot", null)));
+                return Ok(new { id = 1 });
             }
             if (path == "/graphql")
             {
