@@ -62,9 +62,10 @@ function Detail({ detail }: { detail: ReviewDetail }) {
             ? <Card title="Waiting to try again"><p className="text-muted">Attempt {detail.attempts} failed. Trying again at {new Date(detail.nextAttemptAt).toLocaleTimeString()}. {detail.error}</p></Card>
             : active && <Card title={review.status === 'queued' ? 'Waiting to start' : 'Reviewing'}><p className="text-muted">This page updates when the review is done.</p></Card>}
           {review.status === 'superseded' && <Card title="Replaced"><p className="text-muted">The pull request changed or closed before this review was posted.</p></Card>}
+          {detail.textRemovedAt && <Card title="Text removed"><p className="text-muted">Gander is set to remove the text of old reviews. Comments on GitHub are still there.</p></Card>}
           {detail.summary && <Card title="Summary"><Prose>{detail.summary}</Prose></Card>}
           {findings.length > 0 && <h2 className="pt-1 font-semibold">{plural(findings.length, 'finding')}</h2>}
-          {findings.map((f) => <FindingCard key={f.id} finding={f} canEdit={!review.dryRun} />)}
+          {findings.map((f) => <FindingCard key={f.id} finding={f} canEdit={!review.dryRun && !detail.textRemovedAt} />)}
           {review.status === 'completed' && findings.length === 0 && detail.filesReviewed > 0 && <Card title={detail.earlierFindings.length > 0 ? 'No new findings' : 'No findings'}><p className="text-muted">Nothing met this repository's severity threshold.</p></Card>}
           {detail.earlierFindings.length > 0 && (
             <>

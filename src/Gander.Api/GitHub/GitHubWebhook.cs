@@ -59,7 +59,7 @@ public static class GitHubWebhook
             if (request.Headers["X-GitHub-Event"] == "pull_request_review_comment" && payload is { Action: "created", Comment: { InReplyToId: { } root } answer }
                 && answer.User?.Type != "Bot" && ReviewQueue.IsCollaborator(answer.AuthorAssociation)
                 && await FindRepositoryAsync(db, payload) is { Enabled: true, ReplyToComments: true } discussed
-                && await db.Findings.Where(f => f.GitHubCommentId == root && f.Review.RepositoryId == discussed.Id).Select(f => (int?)f.Id).FirstOrDefaultAsync() is { } findingId
+                && await db.Findings.Where(f => f.GitHubCommentId == root && f.Review.RepositoryId == discussed.Id && f.Review.TextRemovedAt == null).Select(f => (int?)f.Id).FirstOrDefaultAsync() is { } findingId
                 && !await db.ThreadReplies.AnyAsync(r => r.GitHubCommentId == answer.Id))
             {
                 db.ThreadReplies.Add(new ThreadReply { FindingId = findingId, GitHubCommentId = answer.Id });

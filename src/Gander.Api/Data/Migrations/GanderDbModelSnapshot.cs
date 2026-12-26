@@ -273,6 +273,9 @@ namespace Gander.Api.Data.Migrations
                     b.Property<string>("PublicUrl")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("RetentionDays")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.ToTable("Settings");
@@ -575,6 +578,9 @@ namespace Gander.Api.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Summary")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("TextRemovedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Trigger")

@@ -195,6 +195,7 @@ export interface ReviewDetail {
   outputTokens: number
   attempts: number
   nextAttemptAt: string | null
+  textRemovedAt: string | null
   findings: Finding[]
   /** Still open from earlier reviews of the same pull request. */
   earlierFindings: Finding[]
@@ -206,6 +207,7 @@ export interface Settings {
   pollingEnabled: boolean
   pollIntervalMinutes: number
   monthlyBudgetUsd: number | null
+  retentionDays: number | null
   spentThisMonthUsd: number
 }
 

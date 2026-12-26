@@ -48,7 +48,7 @@ public class CheckRuns(GanderDb db, GitHubClient github, ILogger<CheckRuns> log)
         }
 
         var open = await db.Findings.Where(f => f.Review.RepositoryId == review.RepositoryId && f.Review.PrNumber == review.PrNumber && !f.Review.DryRun
-            && f.Review.Status == ReviewStatus.Completed && f.State == FindingState.Open).Select(f => f.Severity).ToListAsync(ct);
+            && f.Review.Status == ReviewStatus.Completed && f.Review.TextRemovedAt == null && f.State == FindingState.Open).Select(f => f.Severity).ToListAsync(ct);
         var blocking = blockOn is { } level ? open.Count(s => s >= level) : 0;
         if (blocking > 0) return ("failure", $"{Count(blocking)} to fix or dismiss before merging");
         if (open.Count > 0) return ("neutral", $"{Count(open.Count)} still open");
