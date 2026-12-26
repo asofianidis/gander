@@ -163,4 +163,27 @@ public class SpendTests
         var limited = await app.WithDbAsync(db => db.Repositories.OrderBy(r => r.GitHubId).Select(r => r.CollaboratorsOnly).ToListAsync());
         Assert.Equal([false, true], limited);
     }
+
+    [Fact]
+    public async Task A_repository_can_run_out_on_its_own()
+    {
+        await using var app = new GanderFactory();
+        app.GitHub.Repositories.Add(new GhRepository(101, "acme/other", true, "main"));
+        var admin = await app.CreateAdminAsync();
+        await app.ConnectGitHubAsync(admin);
+        (await admin.PostAsJsonAsync("/api/providers", new { name = "Claude", kind = "anthropic", defaultModel = "claude-opus-5-6", secret = "k" })).EnsureSuccessStatusCode();
+        await app.WithDbAsync(db => db.Repositories.Where(r => r.FullName == "acme/widgets").ExecuteUpdateAsync(s => s.SetProperty(r => r.MonthlyBudgetUsd, 5)));
+        app.GitHub.AddPull(1);
+        app.GitHub.Files[1] = [File("a.cs")];
+        async Task<HttpStatusCode> StartAsync(string name)
+        {
+            var id = await app.WithDbAsync(db => db.Repositories.Where(r => r.FullName == name).Select(r => r.Id).SingleAsync());
+            var status = (await admin.PostAsJsonAsync("/api/reviews", new { repositoryId = id, prNumber = 1, dryRun = true })).StatusCode;
+            await app.DrainAsync();
+            return status;
+        }
+        Assert.Equal(HttpStatusCode.OK, await StartAsync("acme/widgets")); // Costs $6.
+        Assert.Equal(HttpStatusCode.BadRequest, await StartAsync("acme/widgets"));
+        Assert.Equal(HttpStatusCode.OK, await StartAsync("acme/other"));
+    }
 }

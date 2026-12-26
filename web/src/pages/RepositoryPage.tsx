@@ -69,6 +69,9 @@ function SettingsForm({ repo }: { repo: Repository }) {
               onChange={(v) => set('collaboratorsOnly', v)}
               disabled={!isAdmin}
             />
+            <Field label="Monthly budget in US dollars" hint="Reviews of this repository stop for the month at this amount. Leave empty for no limit beyond the one in Settings.">
+              <Input type="number" min={0.01} step="any" className="!w-28" value={form.monthlyBudgetUsd ?? ''} onChange={(e) => set('monthlyBudgetUsd', e.target.value === '' ? null : Number(e.target.value))} />
+            </Field>
           </div>
         </Card>
 

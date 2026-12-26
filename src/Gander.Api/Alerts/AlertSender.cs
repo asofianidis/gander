@@ -17,7 +17,7 @@ public class AlertSender(GanderDb db, HttpClient http, SecretProtector secrets, 
 
     public async Task ReviewFinishedAsync(Review review, CancellationToken ct)
     {
-        await CheckBudgetAsync(ct);
+        await CheckBudgetAsync(review.Repository, ct);
         // Whoever tries out a prompt is already looking at the result.
         if (review.DryRun) return;
         var settings = await SettingsAsync(ct);
@@ -42,28 +42,35 @@ public class AlertSender(GanderDb db, HttpClient http, SecretProtector secrets, 
         }
     }
 
-    /// <summary>Warns once a month when the budget is nearly used up, and once more when it is.</summary>
-    public async Task CheckBudgetAsync(CancellationToken ct)
+    /// <summary>Warns once a month when a budget is nearly used up, and once more when it is.</summary>
+    public async Task CheckBudgetAsync(Repository repo, CancellationToken ct)
     {
         var settings = await SettingsAsync(ct);
-        if (settings is not { AlertService: not null, AlertOnBudget: true, MonthlyBudgetUsd: { } limit }) return;
-        var spent = await budget.SpentAsync(ct);
-        var percent = spent >= limit ? 100 : spent >= limit * WarnAtPercent / 100 ? WarnAtPercent : 0;
-        if (percent == 0) return;
+        if (settings is not { AlertService: not null, AlertOnBudget: true }) return;
+        await CheckAsync(settings.MonthlyBudgetUsd, null, "Gander's monthly budget", "settings",
+            (old, mark) => db.Settings.Where(s => s.LastBudgetAlert == old).ExecuteUpdateAsync(s => s.SetProperty(x => x.LastBudgetAlert, mark), ct), settings.LastBudgetAlert);
+        var own = await db.Repositories.AsNoTracking().SingleAsync(r => r.Id == repo.Id, ct);
+        await CheckAsync(own.MonthlyBudgetUsd, own.Id, $"The monthly budget of {own.FullName}", $"repositories/{own.Id}",
+            (old, mark) => db.Repositories.Where(r => r.Id == own.Id && r.LastBudgetAlert == old).ExecuteUpdateAsync(s => s.SetProperty(x => x.LastBudgetAlert, mark), ct), own.LastBudgetAlert);
 
-        var month = $"{DateTime.UtcNow:yyyy-MM}";
-        var (mark, usedUp) = ($"{month} {percent}", $"{month} 100");
-        // Claimed before sending, so reviews that finish together do not both send it.
-        var claimed = await db.Settings.Where(s => s.LastBudgetAlert == null || (s.LastBudgetAlert != mark && s.LastBudgetAlert != usedUp))
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastBudgetAlert, mark), ct);
-        if (claimed == 0) return;
+        async Task CheckAsync(double? budgeted, int? repositoryId, string name, string page, Func<string?, string?, Task<int>> replaceAsync, string? last)
+        {
+            if (budgeted is not { } limit) return;
+            var spent = await budget.SpentAsync(ct, repositoryId);
+            var percent = spent >= limit ? 100 : spent >= limit * WarnAtPercent / 100 ? WarnAtPercent : 0;
+            var month = $"{DateTime.UtcNow:yyyy-MM}";
+            var mark = $"{month} {percent}";
+            if (percent == 0 || last == mark || last == $"{month} 100") return;
+            // Claimed before sending, so reviews that finish together do not both send it.
+            if (await replaceAsync(last, mark) == 0) return;
 
-        var amounts = FormattableString.Invariant($"${spent:0.00} of ${limit:0.00} spent this month.");
-        var sent = await TrySendAsync(settings, new Alert(
-            percent == 100 ? "Gander's monthly budget is used up" : $"{percent}% of Gander's monthly budget is used",
-            [amounts, percent == 100 ? "Reviews have stopped until next month, or until an admin raises the budget." : "Reviews stop when it runs out."],
-            settings.PublicUrl is null ? null : $"{settings.PublicUrl}/settings"), ct);
-        if (!sent) await db.Settings.Where(s => s.LastBudgetAlert == mark).ExecuteUpdateAsync(s => s.SetProperty(x => x.LastBudgetAlert, (string?)null), ct);
+            var amounts = FormattableString.Invariant($"${spent:0.00} of ${limit:0.00} spent this month.");
+            var sent = await TrySendAsync(settings, new Alert(
+                percent == 100 ? $"{name} is used up" : $"{name} is {percent}% used",
+                [amounts, percent == 100 ? "Reviews have stopped until next month, or until an admin raises the budget." : "Reviews stop when it runs out."],
+                settings.PublicUrl is null ? null : $"{settings.PublicUrl}/{page}"), ct);
+            if (!sent) await replaceAsync(mark, null);
+        }
     }
 
     /// <exception cref="UserFacingException">The message could not be delivered.</exception>

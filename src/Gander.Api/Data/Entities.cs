@@ -136,6 +136,12 @@ public class Repository
     /// <summary>Has the model try to disprove major and critical findings before they are posted.</summary>
     public bool DoubleCheck { get; set; }
 
+    /// <summary>On top of the budget for everything. Null means no limit of its own.</summary>
+    public double? MonthlyBudgetUsd { get; set; }
+
+    /// <summary>As in <see cref="InstanceSettings.LastBudgetAlert"/>.</summary>
+    public string? LastBudgetAlert { get; set; }
+
     /// <summary>Answers people who reply to a finding.</summary>
     public bool ReplyToComments { get; set; } = true;
 

@@ -437,6 +437,9 @@ namespace Gander.Api.Data.Migrations
                     b.Property<int?>("InstallationId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("LastBudgetAlert")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("LearnFromFeedback")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -450,6 +453,9 @@ namespace Gander.Api.Data.Migrations
 
                     b.Property<string>("Model")
                         .HasColumnType("TEXT");
+
+                    b.Property<double?>("MonthlyBudgetUsd")
+                        .HasColumnType("REAL");
 
                     b.Property<bool>("Private")
                         .HasColumnType("INTEGER");

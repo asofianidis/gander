@@ -38,7 +38,7 @@ public class ReplyRunner(
         // Two people talking to each other do not need a third voice, unless they ask for it.
         if (!asked && people > 1) return;
         if (thread.Count(IsOurs) >= MaxAnswersPerThread) return;
-        if (await budget.IsUsedUpAsync(ct)) throw new UserFacingException(SpendBudget.UsedUp);
+        if (await budget.UsedUpAsync(repo.Id, ct) is { } over) throw new UserFacingException(over);
         await ReactAsync("eyes");
 
         var pull = await github.GetPullAsync(repo, review.PrNumber, ct);
@@ -71,7 +71,7 @@ public class ReplyRunner(
                 .SetProperty(r => r.InputTokens, r => r.InputTokens + billed.InputTokens)
                 .SetProperty(r => r.OutputTokens, r => r.OutputTokens + billed.OutputTokens)
                 .SetProperty(r => r.CostUsd, r => r.CostUsd + cost), ct);
-            await alerts.CheckBudgetAsync(ct);
+            await alerts.CheckBudgetAsync(repo, ct);
         }
 
         static bool IsOurs(GhPostedComment c) => c.Body.Contains(Marker);

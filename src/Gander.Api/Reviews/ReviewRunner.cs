@@ -51,9 +51,9 @@ public class ReviewRunner(
             // A push stops the review of the commit before it.
             review.Status = await IsReplacedAsync(review, stopping) ? ReviewStatus.Superseded : ReviewStatus.Cancelled;
         }
-        catch (BudgetUsedUpException)
+        catch (BudgetUsedUpException e)
         {
-            (review.Status, review.Error) = (ReviewStatus.Skipped, SpendBudget.UsedUp);
+            (review.Status, review.Error) = (ReviewStatus.Skipped, e.Message);
         }
         catch (Exception e)
         {
@@ -88,7 +88,7 @@ public class ReviewRunner(
         await alerts.ReviewFinishedAsync(review, stopping);
     }
 
-    private class BudgetUsedUpException : Exception;
+    private class BudgetUsedUpException(string message) : Exception(message);
 
     private static bool IsTransient(Exception e) =>
         e is AiException { Transient: true } or GitHubException { Transient: true } or HttpRequestException or OperationCanceledException;
@@ -144,7 +144,7 @@ public class ReviewRunner(
             await db.Findings.Where(f => f.ReviewId == review.Id).ExecuteDeleteAsync(ct);
         }
 
-        if (await budget.IsUsedUpAsync(ct)) throw new BudgetUsedUpException();
+        if (await budget.UsedUpAsync(repo.Id, ct) is { } over) throw new BudgetUsedUpException(over);
         var prompt = await PromptAsync(review, ct);
         var (client, model, effort) = await ModelAsync(review, ct);
         await db.SaveChangesAsync(ct);
@@ -167,7 +167,7 @@ public class ReviewRunner(
         var checkpoint = review.Checkpoint is null ? [] : JsonSerializer.Deserialize<Dictionary<string, string>>(review.Checkpoint)!;
         double? cost = review.InputTokens > 0 ? review.CostUsd : 0;
         AiException? failure = null;
-        var usedUp = false;
+        string? usedUp = null;
         for (var i = 0; i < batches.Count; i++)
         {
             // No point in paying for the rest once a newer commit has its own review waiting.
@@ -181,8 +181,8 @@ public class ReviewRunner(
                     RelatedTo(batches[i], related), rejected), ReviewPrompt.Schema, effort);
             try
             {
-                usedUp = usedUp || (i > 0 && await budget.IsUsedUpAsync(ct));
-                if (usedUp && !IsSaved(request))
+                if (i > 0) usedUp ??= await budget.UsedUpAsync(repo.Id, ct);
+                if (usedUp is not null && !IsSaved(request))
                 {
                     skipped.AddRange(batches[i].Select(f => new SkippedFile(SkipReason.Budget, f.Diff.Path)));
                     continue;
@@ -202,7 +202,7 @@ public class ReviewRunner(
         review.SkippedFiles = SkippedFile.Serialize(skipped);
         // Part of a review is worth posting, as long as it says what is missing.
         if (results.Count == 0 && failure is not null) throw failure;
-        if (results.Count == 0 && usedUp) throw new BudgetUsedUpException();
+        if (results.Count == 0 && usedUp is not null) throw new BudgetUsedUpException(usedUp);
 
         // Without a reply there is nothing to base a risk on, and "low" would read as an approval.
         review.Risk = results.Count == 0 ? null : results.Max(r => r.Risk);
@@ -292,7 +292,7 @@ public class ReviewRunner(
                 var shown = batch.Where(b => doubted.Any(f => f.Path == b.Diff.Path)).ToList();
                 var request = new AiRequest(model, SecondLook.System, SecondLook.BuildUser(shown, doubted, RelatedTo(shown, related)), SecondLook.Schema, effort);
                 // Without a second opinion the finding stands.
-                if (!IsSaved(request) && await budget.IsUsedUpAsync(ct)) continue;
+                if (!IsSaved(request) && await budget.UsedUpAsync(repo.Id, ct) is not null) continue;
                 try
                 {
                     wrong.AddRange((await AskAsync(request, SecondLook.Parse)).Where(v => v.Verdict == LookVerdict.Wrong && v.Id >= 1 && v.Id <= doubted.Count)
