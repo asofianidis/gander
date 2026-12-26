@@ -1,0 +1,139 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ExternalLink, ThumbsDown, ThumbsUp } from 'lucide-react'
+import Markdown from 'react-markdown'
+import { Link, useNavigate, useParams } from 'react-router'
+import remarkGfm from 'remark-gfm'
+import { FindingCounts, ReviewBadges, SeverityMark } from '../components/review'
+import { useSession } from '../components/session'
+import { Badge, Button, Card, ErrorNote, Loaded, PageHeader } from '../components/ui'
+import { api, queries } from '../lib/api'
+import { capitalize, formatAgo, formatCost, formatDuration, formatNumber, plural, secondsBetween } from '../lib/format'
+import type { Finding, ReviewDetail } from '../lib/types'
+
+const triggers = { opened: 'Pull request opened', push: 'New commits', command: '/gander review comment', manual: 'Started by hand' }
+
+export function ReviewPage() {
+  const id = Number(useParams().id)
+  const query = useQuery(queries.review(id))
+  return <Loaded query={query}>{(detail) => <Detail key={id} detail={detail} />}</Loaded>
+}
+
+function Detail({ detail }: { detail: ReviewDetail }) {
+  const { review, findings } = detail
+  const { isAdmin } = useSession()
+  const navigate = useNavigate()
+  const client = useQueryClient()
+  const rerun = useMutation({
+    mutationFn: () => api.post<{ id: number }>('/reviews', {
+      repositoryId: review.repositoryId, prNumber: review.prNumber, dryRun: review.dryRun, promptId: review.dryRun ? detail.promptId : null,
+    }),
+    onSuccess: ({ id }) => {
+      void client.invalidateQueries({ queryKey: ['reviews'] })
+      void navigate(`/reviews/${id}`)
+    },
+  })
+  const active = review.status === 'queued' || review.status === 'running'
+
+  return (
+    <>
+      <PageHeader
+        title={review.prTitle}
+        description={`${review.repository} #${review.prNumber} by ${review.prAuthor}, ${formatAgo(review.queuedAt)}`}
+        actions={
+          <>
+            {isAdmin && !active && <Button pending={rerun.isPending} onClick={() => rerun.mutate()}>Review again</Button>}
+            <a href={review.prUrl} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3.5 font-medium hover:bg-sunken">
+              View on GitHub <ExternalLink className="size-3.5" aria-hidden />
+            </a>
+          </>
+        }
+      />
+      <div className="mb-4 empty:hidden"><ErrorNote error={rerun.error} /></div>
+
+      <div className="grid items-start gap-5 lg:grid-cols-[1fr_17rem]">
+        <div className="min-w-0 space-y-5">
+          {detail.error && <ErrorNote error={detail.error} />}
+          {active && <Card title={review.status === 'queued' ? 'Waiting to start' : 'Reviewing'}><p className="text-muted">This page updates when the review is done.</p></Card>}
+          {review.status === 'superseded' && <Card title="Replaced"><p className="text-muted">The pull request changed or closed before this review was posted.</p></Card>}
+          {detail.summary && <Card title="Summary"><Prose>{detail.summary}</Prose></Card>}
+          {findings.length > 0 && <h2 className="pt-1 font-semibold">{plural(findings.length, 'finding')}</h2>}
+          {findings.map((f) => <FindingCard key={f.id} finding={f} />)}
+          {review.status === 'completed' && findings.length === 0 && <Card title="No findings"><p className="text-muted">Nothing met this repository's severity threshold.</p></Card>}
+        </div>
+
+        <aside className="space-y-5">
+          <Card>
+            <dl className="space-y-3">
+              <Fact label="Status"><ReviewBadges review={review} /></Fact>
+              <Fact label="Risk">{review.risk ? capitalize(review.risk) : '–'}</Fact>
+              <Fact label="Trigger">{triggers[review.trigger]}</Fact>
+              <Fact label="Commit"><code className="font-mono">{review.headSha.slice(0, 7)}</code></Fact>
+              <Fact label="Changes">{`+${formatNumber(detail.additions)} −${formatNumber(detail.deletions)}`}</Fact>
+              <Fact label="Files">{`${detail.filesReviewed} reviewed${detail.filesSkipped ? `, ${detail.filesSkipped} skipped` : ''}`}</Fact>
+              <Fact label="Model"><span className="break-all">{review.model ?? '–'}</span></Fact>
+              <Fact label="Prompt">{detail.promptName ? <Link className="text-link hover:underline" to={`/prompts/${detail.promptId}`}>{detail.promptName} v{detail.promptVersion}</Link> : '–'}</Fact>
+              <Fact label="Time">{formatDuration(secondsBetween(review.startedAt, review.completedAt))}</Fact>
+              <Fact label="Tokens">{`${formatNumber(detail.inputTokens)} in, ${formatNumber(detail.outputTokens)} out`}</Fact>
+              <Fact label="Cost">{review.costUsd === null && detail.inputTokens > 0 ? <Link to="/settings#prices" className="text-link hover:underline">Set a price</Link> : formatCost(review.costUsd)}</Fact>
+            </dl>
+          </Card>
+          {detail.otherReviews.length > 0 && (
+            <Card title="Other reviews of this PR">
+              <ul className="-mx-2 -my-1">
+                {detail.otherReviews.map((r) => (
+                  <li key={r.id}>
+                    <Link to={`/reviews/${r.id}`} className="block space-y-1.5 rounded-md px-2 py-2 hover:bg-sunken">
+                      <span className="flex justify-between gap-2"><code className="font-mono">{r.headSha.slice(0, 7)}</code><span className="text-muted">{formatAgo(r.queuedAt)}</span></span>
+                      <span className="flex flex-wrap items-center justify-between gap-2"><ReviewBadges review={r} />{r.status === 'completed' && <FindingCounts counts={r.findings} />}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </aside>
+      </div>
+    </>
+  )
+}
+
+const Fact = ({ label, children }: { label: string; children: React.ReactNode }) => (
+  <div className="grid grid-cols-[4.5rem_1fr] gap-3">
+    <dt className="text-muted">{label}</dt>
+    <dd className="min-w-0">{children}</dd>
+  </div>
+)
+
+// react-markdown escapes raw HTML, which matters because this text comes from a model reading untrusted code.
+// Images are dropped so that text cannot load anything from another server.
+const Prose = ({ children }: { children: string }) => (
+  <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{children}</Markdown></div>
+)
+
+function FindingCard({ finding: f }: { finding: Finding }) {
+  const lines = f.line === null ? '' : f.startLine ? `:${f.startLine}-${f.line}` : `:${f.line}`
+  return (
+    <Card>
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <SeverityMark severity={f.severity} />
+        <Badge>{capitalize(f.category)}</Badge>
+        <code className="min-w-0 font-mono text-xs break-all text-muted">{f.path}{lines}</code>
+      </div>
+      <h3 className="mb-2 text-base font-semibold">{f.title}</h3>
+      <Prose>{f.body}</Prose>
+      {f.suggestion !== null && (
+        <div className="mt-4">
+          <p className="mb-1.5 text-muted">Suggested change</p>
+          <pre className="overflow-x-auto rounded-md bg-sunken p-3 font-mono text-[13px]">{f.suggestion || '(remove these lines)'}</pre>
+        </div>
+      )}
+      {(f.commentUrl || f.thumbsUp + f.thumbsDown > 0) && (
+        <div className="mt-4 flex items-center gap-4 text-muted">
+          {f.commentUrl && <a href={f.commentUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-link hover:underline">Comment on GitHub <ExternalLink className="size-3" aria-hidden /></a>}
+          {f.thumbsUp > 0 && <span className="inline-flex items-center gap-1"><ThumbsUp className="size-3.5" aria-label="Thumbs up" />{f.thumbsUp}</span>}
+          {f.thumbsDown > 0 && <span className="inline-flex items-center gap-1"><ThumbsDown className="size-3.5" aria-label="Thumbs down" />{f.thumbsDown}</span>}
+        </div>
+      )}
+    </Card>
+  )
+}

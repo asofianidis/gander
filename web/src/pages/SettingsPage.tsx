@@ -1,0 +1,161 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Trash2 } from 'lucide-react'
+import { type SubmitEvent, useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router'
+import { useSession } from '../components/session'
+import { Badge, Button, Card, ErrorNote, Field, Input, Loaded, PageHeader, Select, Toggle } from '../components/ui'
+import { api, queries } from '../lib/api'
+import type { ModelPrice, Settings } from '../lib/types'
+
+export function SettingsPage() {
+  const settings = useQuery(queries.settings)
+  const prices = useQuery(queries.prices)
+  return (
+    <>
+      <PageHeader title="Settings" />
+      <div className="max-w-3xl space-y-5">
+        <Team />
+        <Loaded query={settings}>{(s) => <Polling settings={s} />}</Loaded>
+        <Loaded query={prices}>{(p) => <Prices prices={p} />}</Loaded>
+        <Password />
+      </div>
+    </>
+  )
+}
+
+const formValues = (e: SubmitEvent<HTMLFormElement>) => {
+  e.preventDefault()
+  return Object.fromEntries(new FormData(e.currentTarget))
+}
+
+function Team() {
+  const { user: me, isAdmin } = useSession()
+  const client = useQueryClient()
+  const users = useQuery(queries.users)
+  const [adding, setAdding] = useState(false)
+  const refresh = () => client.invalidateQueries({ queryKey: ['users'] })
+  const add = useMutation({ mutationFn: (body: object) => api.post('/users', body), onSuccess: () => { setAdding(false); return refresh() } })
+  const remove = useMutation({ mutationFn: (id: number) => api.delete(`/users/${id}`), onSuccess: refresh })
+
+  return (
+    <Card title="Team" description="Admins can change everything. Members can only look." actions={isAdmin && !adding && <Button onClick={() => setAdding(true)}>Add person</Button>}>
+      <ErrorNote error={remove.error} />
+      <Loaded query={users}>
+        {(items) => (
+          <ul className="divide-y divide-line">
+            {items.map((u) => (
+              <li key={u.id} className="flex items-center gap-3 py-2.5">
+                <span className="min-w-0 flex-1"><span className="block truncate font-medium">{u.name}</span><span className="block truncate text-muted">{u.email}</span></span>
+                <Badge>{u.role === 'admin' ? 'Admin' : 'Member'}</Badge>
+                {isAdmin && u.id !== me.id && (
+                  <button type="button" aria-label={`Remove ${u.name}`} className="rounded-md p-2 text-muted hover:bg-sunken hover:text-bad" onClick={() => confirm(`Remove ${u.name}?`) && remove.mutate(u.id)}>
+                    <Trash2 className="size-4" aria-hidden />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Loaded>
+      {adding && (
+        <form className="mt-4 space-y-4 border-t border-line pt-4" onSubmit={(e) => add.mutate(formValues(e))}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Name"><Input name="name" required autoFocus /></Field>
+            <Field label="Email"><Input name="email" type="email" required /></Field>
+            <Field label="Password" hint="At least 10 characters. Share it with them, and they can change it here.">
+              <Input name="password" type="password" autoComplete="new-password" minLength={10} required />
+            </Field>
+            <Field label="Role"><Select name="role" defaultValue="member"><option value="member">Member</option><option value="admin">Admin</option></Select></Field>
+          </div>
+          <ErrorNote error={add.error} />
+          <div className="flex gap-2"><Button type="submit" variant="primary" pending={add.isPending}>Add person</Button><Button variant="ghost" onClick={() => setAdding(false)}>Cancel</Button></div>
+        </form>
+      )}
+    </Card>
+  )
+}
+
+function Polling({ settings }: { settings: Settings }) {
+  const { isAdmin } = useSession()
+  const client = useQueryClient()
+  const [form, setForm] = useState(settings)
+  const save = useMutation({ mutationFn: () => api.put('/settings', form), onSuccess: () => client.invalidateQueries({ queryKey: ['settings'] }) })
+  const set = (patch: Partial<Settings>) => {
+    save.reset()
+    setForm({ ...form, ...patch })
+  }
+  return (
+    <Card title="Checking for pull requests">
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+        <Toggle label="Check on a schedule" hint="Needed when GitHub cannot reach this instance. Otherwise GitHub sends events as they happen." checked={form.pollingEnabled} disabled={!isAdmin} onChange={(pollingEnabled) => set({ pollingEnabled })} />
+        {form.pollingEnabled && (
+          <Field label="Minutes between checks">
+            <Input type="number" min={1} max={1440} required disabled={!isAdmin} className="!w-28" value={form.pollIntervalMinutes} onChange={(e) => set({ pollIntervalMinutes: e.target.valueAsNumber })} />
+          </Field>
+        )}
+        <ErrorNote error={save.error} />
+        {isAdmin && <Button type="submit" pending={save.isPending}>{save.isSuccess ? 'Saved' : 'Save'}</Button>}
+      </form>
+    </Card>
+  )
+}
+
+function Prices({ prices }: { prices: ModelPrice[] }) {
+  const { isAdmin } = useSession()
+  const client = useQueryClient()
+  const { hash } = useLocation()
+  const ref = useRef<HTMLDivElement>(null)
+  const [rows, setRows] = useState(prices)
+  useEffect(() => {
+    if (hash === '#prices') ref.current?.scrollIntoView()
+  }, [hash])
+  const save = useMutation({ mutationFn: () => api.put('/model-prices', rows), onSuccess: () => client.invalidateQueries({ queryKey: ['prices'] }) })
+  const change = (next: ModelPrice[]) => {
+    save.reset()
+    setRows(next)
+  }
+  const patch = (index: number, value: Partial<ModelPrice>) => change(rows.map((r, i) => (i === index ? { ...r, ...value } : r)))
+
+  return (
+    <div ref={ref} className="scroll-mt-6">
+      <Card title="Model prices" description="US dollars per million tokens, used to estimate spend on new reviews. Anthropic list prices are filled in. Add the models you use from other providers with the id shown on a review.">
+        <form onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+          <div className="space-y-2">
+            <div className="hidden grid-cols-[1fr_5.5rem_5.5rem_2rem] gap-2 text-muted sm:grid"><span>Model id</span><span>Input</span><span>Output</span></div>
+            {rows.map((row, i) => (
+              <div key={i} className="grid grid-cols-[1fr_1fr_2rem] items-center gap-2 max-sm:pb-3 sm:grid-cols-[1fr_5.5rem_5.5rem_2rem]">
+                <Input aria-label="Model id" required disabled={!isAdmin} className="font-mono text-[13px] max-sm:col-span-3" value={row.model} onChange={(e) => patch(i, { model: e.target.value })} />
+                <Input aria-label={`Input price for ${row.model}`} type="number" min={0} step="any" required disabled={!isAdmin} value={Number.isNaN(row.inputPerMillion) ? '' : row.inputPerMillion} onChange={(e) => patch(i, { inputPerMillion: e.target.valueAsNumber })} />
+                <Input aria-label={`Output price for ${row.model}`} type="number" min={0} step="any" required disabled={!isAdmin} value={Number.isNaN(row.outputPerMillion) ? '' : row.outputPerMillion} onChange={(e) => patch(i, { outputPerMillion: e.target.valueAsNumber })} />
+                {isAdmin && <button type="button" aria-label={`Remove ${row.model}`} className="rounded-md p-2 text-muted hover:bg-sunken hover:text-bad" onClick={() => change(rows.filter((_, j) => j !== i))}><Trash2 className="size-4" aria-hidden /></button>}
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 empty:hidden"><ErrorNote error={save.error} /></div>
+          {isAdmin && (
+            <div className="mt-4 flex gap-2">
+              <Button type="submit" pending={save.isPending}>{save.isSuccess ? 'Saved' : 'Save prices'}</Button>
+              <Button variant="ghost" onClick={() => change([...rows, { model: '', inputPerMillion: NaN, outputPerMillion: NaN }])}>Add model</Button>
+            </div>
+          )}
+        </form>
+      </Card>
+    </div>
+  )
+}
+
+function Password() {
+  const save = useMutation({ mutationFn: (body: object) => api.post('/auth/password', body) })
+  return (
+    <Card title="Your password" description="Changing it signs you out everywhere else.">
+      <form className="space-y-4" onSubmit={(e) => { const form = e.currentTarget; save.mutate(formValues(e), { onSuccess: () => form.reset() }) }}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Current password"><Input name="currentPassword" type="password" autoComplete="current-password" required /></Field>
+          <Field label="New password"><Input name="newPassword" type="password" autoComplete="new-password" minLength={10} required /></Field>
+        </div>
+        <ErrorNote error={save.error} />
+        <div className="flex items-center gap-3"><Button type="submit" pending={save.isPending}>Change password</Button>{save.isSuccess && <span role="status" className="text-good">Password changed.</span>}</div>
+      </form>
+    </Card>
+  )
+}

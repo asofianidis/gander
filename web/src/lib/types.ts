@@ -1,0 +1,227 @@
+export type Role = 'admin' | 'member'
+export type ProviderKind = 'anthropic' | 'openAI' | 'bedrock'
+export const severities = ['critical', 'major', 'minor', 'nit'] as const
+export type Severity = (typeof severities)[number]
+export type Risk = 'low' | 'medium' | 'high'
+export type ReviewStatus = 'queued' | 'running' | 'completed' | 'failed' | 'superseded'
+export type ReviewTrigger = 'opened' | 'push' | 'command' | 'manual'
+
+export interface User {
+  id: number
+  email: string
+  name: string
+  role: Role
+  createdAt: string
+}
+
+export interface AuthStatus {
+  needsSetup: boolean
+  setupTokenRequired: boolean
+  user: User | null
+}
+
+export interface GitHubStatus {
+  app: {
+    appId: number
+    name: string
+    slug: string
+    ownerLogin: string
+    htmlUrl: string
+    webhookActive: boolean
+    createdAt: string
+    installUrl: string
+  } | null
+  installations: {
+    id: number
+    accountLogin: string
+    accountType: string
+    avatarUrl: string | null
+    suspended: boolean
+    repositoryCount: number
+  }[]
+}
+
+export interface RepositorySettings {
+  enabled: boolean
+  promptId: number | null
+  providerId: number | null
+  model: string | null
+  reviewOnPush: boolean
+  reviewDrafts: boolean
+  reviewBots: boolean
+  collaboratorsOnly: boolean
+  includeFileContext: boolean
+  minSeverity: Severity
+  maxComments: number
+  ignorePaths: string
+}
+
+export interface Repository {
+  id: number
+  fullName: string
+  private: boolean
+  defaultBranch: string
+  accessible: boolean
+  accountLogin: string | null
+  reviewCount: number
+  lastReviewAt: string | null
+  settings: RepositorySettings
+}
+
+export interface Provider {
+  id: number
+  name: string
+  kind: ProviderKind
+  isDefault: boolean
+  defaultModel: string
+  hasSecret: boolean
+  awsAccessKeyId: string | null
+  region: string | null
+  baseUrl: string | null
+  effort: string | null
+}
+
+export interface ProviderInput {
+  id?: number
+  name: string
+  kind: ProviderKind
+  defaultModel: string
+  secret: string
+  sessionToken: string
+  awsAccessKeyId: string
+  region: string
+  baseUrl: string
+  effort: string
+}
+
+export interface ModelInfo {
+  id: string
+  name: string
+  group: string
+}
+
+export interface ModelPrice {
+  model: string
+  inputPerMillion: number
+  outputPerMillion: number
+}
+
+export interface Prompt {
+  id: number
+  name: string
+  description: string
+  isDefault: boolean
+  version: number
+  content: string
+  updatedAt: string
+  repositoryCount: number
+}
+
+export interface PromptVersion {
+  version: number
+  content: string
+  createdAt: string
+}
+
+export interface ReviewItem {
+  id: number
+  repositoryId: number
+  repository: string
+  prNumber: number
+  prTitle: string
+  prAuthor: string
+  prUrl: string
+  headSha: string
+  trigger: ReviewTrigger
+  status: ReviewStatus
+  dryRun: boolean
+  risk: Risk | null
+  model: string | null
+  costUsd: number | null
+  queuedAt: string
+  startedAt: string | null
+  completedAt: string | null
+  findings: Record<Severity, number>
+}
+
+export interface Finding {
+  id: number
+  path: string
+  startLine: number | null
+  line: number | null
+  severity: Severity
+  category: string
+  title: string
+  body: string
+  suggestion: string | null
+  commentUrl: string | null
+  thumbsUp: number
+  thumbsDown: number
+}
+
+export interface ReviewDetail {
+  review: ReviewItem
+  summary: string | null
+  error: string | null
+  additions: number
+  deletions: number
+  filesReviewed: number
+  filesSkipped: number
+  promptId: number | null
+  promptName: string | null
+  promptVersion: number | null
+  providerKind: ProviderKind | null
+  inputTokens: number
+  outputTokens: number
+  findings: Finding[]
+  otherReviews: ReviewItem[]
+}
+
+export interface Settings {
+  publicUrl: string | null
+  pollingEnabled: boolean
+  pollIntervalMinutes: number
+}
+
+export interface Totals {
+  reviews: number
+  pullRequests: number
+  findings: number
+  failed: number
+  averageSeconds: number | null
+  costUsd: number
+  unpricedReviews: number
+  inputTokens: number
+  outputTokens: number
+  thumbsUp: number
+  thumbsDown: number
+}
+
+export type DayPoint = { date: string; reviews: number; costUsd: number } & Record<Severity, number>
+
+export interface Analytics {
+  current: Totals
+  previous: Totals
+  daily: DayPoint[]
+  categories: { category: string; count: number }[]
+  risk: Record<Risk, number>
+  repositories: { id: number; name: string; reviews: number; pullRequests: number; findings: number; costUsd: number | null }[]
+  models: {
+    model: string
+    reviews: number
+    findingsPerReview: number
+    averageSeconds: number | null
+    costUsd: number | null
+    thumbsUp: number
+    thumbsDown: number
+  }[]
+  prompts: {
+    promptId: number | null
+    name: string
+    version: number | null
+    reviews: number
+    findingsPerReview: number
+    thumbsUp: number
+    thumbsDown: number
+  }[]
+}
