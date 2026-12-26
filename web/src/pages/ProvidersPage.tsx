@@ -18,6 +18,7 @@ export function ProvidersPage() {
   const client = useQueryClient()
   const providers = useQuery(queries.providers)
   const [editing, setEditing] = useState<Provider | 'new' | null>(null)
+  const names = new Map(providers.data?.map((p) => [p.id, p.name]))
   const refresh = () => client.invalidateQueries({ queryKey: ['providers'] })
   const makeDefault = useMutation({ mutationFn: (id: number) => api.post(`/providers/${id}/default`), onSuccess: refresh })
   const remove = useMutation({
@@ -26,7 +27,7 @@ export function ProvidersPage() {
   })
 
   if (editing)
-    return <ProviderForm provider={editing === 'new' ? undefined : editing} onDone={() => { void refresh(); setEditing(null) }} onCancel={() => setEditing(null)} />
+    return <ProviderForm provider={editing === 'new' ? undefined : editing} others={providers.data?.filter((p) => editing === 'new' || p.id !== editing.id) ?? []} onDone={() => { void refresh(); setEditing(null) }} onCancel={() => setEditing(null)} />
 
   return (
     <>
@@ -44,7 +45,7 @@ export function ProvidersPage() {
               <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-2 font-medium">{p.name}{p.isDefault && <Badge>Default</Badge>}</p>
-                  <p className="truncate text-muted">{kinds[p.kind]}{p.region && ` in ${p.region}`}, {p.defaultModel}</p>
+                  <p className="truncate text-muted">{kinds[p.kind]}{p.region && ` in ${p.region}`}, {p.defaultModel}{p.fallbackProviderId && `, backup is ${names.get(p.fallbackProviderId)}`}</p>
                 </div>
                 {isAdmin && (
                   <div className="flex gap-1">
@@ -62,7 +63,7 @@ export function ProvidersPage() {
   )
 }
 
-function ProviderForm({ provider, onDone, onCancel }: { provider?: Provider; onDone: () => void; onCancel: () => void }) {
+function ProviderForm({ provider, others, onDone, onCancel }: { provider?: Provider; others: Provider[]; onDone: () => void; onCancel: () => void }) {
   const [form, setForm] = useState<ProviderInput>({
     id: provider?.id,
     name: provider?.name ?? '',
@@ -74,6 +75,7 @@ function ProviderForm({ provider, onDone, onCancel }: { provider?: Provider; onD
     region: provider?.region ?? 'us-east-1',
     baseUrl: provider?.baseUrl ?? '',
     effort: provider?.effort ?? '',
+    fallbackProviderId: provider?.fallbackProviderId ?? null,
   })
   const [useKeys, setUseKeys] = useState(!!provider?.awsAccessKeyId)
   const payload = { ...form, name: form.name || kinds[form.kind] }
@@ -88,7 +90,7 @@ function ProviderForm({ provider, onDone, onCancel }: { provider?: Provider; onD
   const set = (patch: Partial<ProviderInput>) => {
     test.reset()
     // A model list belongs to the account it came from.
-    if (Object.keys(patch).some((k) => !['name', 'defaultModel', 'effort'].includes(k))) models.reset()
+    if (Object.keys(patch).some((k) => !['name', 'defaultModel', 'effort', 'fallbackProviderId'].includes(k))) models.reset()
     setForm((f) => ({ ...f, ...patch }))
   }
   const onSubmit = (e: SubmitEvent) => {
@@ -172,6 +174,17 @@ function ProviderForm({ provider, onDone, onCancel }: { provider?: Provider; onD
             </Field>
           </div>
         </Card>
+
+        {others.length > 0 && (
+          <Card title="Backup">
+            <Field label="If this provider fails, use" hint="With its default model, for reviews and replies. Your code then goes to that provider too.">
+              <Select value={form.fallbackProviderId ?? ''} onChange={(e) => set({ fallbackProviderId: e.target.value ? Number(e.target.value) : null })}>
+                <option value="">Nothing, try this one again later</option>
+                {others.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </Select>
+            </Field>
+          </Card>
+        )}
 
         <ErrorNote error={save.error ?? test.error} />
         <div className="flex flex-wrap items-center gap-2">

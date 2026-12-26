@@ -16,6 +16,10 @@ public class ModelChoice(GanderDb db, IAiClientFactory ai, SecretProtector secre
         return (ai.Create(ProviderEndpoints.Credentials(provider, secrets)), provider, (providerId is null ? null : model) ?? provider.DefaultModel);
     }
 
+    /// <summary>The backup for a provider that failed, or null if it has none.</summary>
+    public async Task<(IAiClient Client, AiProvider Provider, string Model)?> FallbackAsync(AiProvider failed, CancellationToken ct) =>
+        failed.FallbackProviderId is { } id ? await ForAsync(id, null, ct) : null;
+
     /// <returns>The model that answered, and the cost in dollars or null when it has no price.</returns>
     public async Task<(string Model, double? Cost)> PriceAsync(string requested, AiReply reply, CancellationToken ct)
     {

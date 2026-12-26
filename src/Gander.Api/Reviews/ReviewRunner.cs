@@ -55,6 +55,15 @@ public class ReviewRunner(
         {
             (review.Status, review.Error) = (ReviewStatus.Skipped, e.Message);
         }
+        // A comparison is about the model it was given, so another one is no use there.
+        catch (AiException e) when (review is { FallbackReason: null, ComparisonId: null, Provider.FallbackProviderId: not null })
+        {
+            log.LogWarning(e, "Review {ReviewId}: {Provider} failed, going on with its backup", reviewId, review.Provider.Name);
+            (review.Status, review.FallbackReason) = (ReviewStatus.Queued, $"{review.Provider.Name} failed. {e.Message}");
+            await db.SaveChangesAsync(CancellationToken.None);
+            signal.Set();
+            return;
+        }
         catch (Exception e)
         {
             review.Error = e switch
@@ -380,6 +389,7 @@ public class ReviewRunner(
         var (client, provider, model) = review.ComparisonId is null
             ? await models.ForAsync(review.Repository.ProviderId, review.Repository.Model, ct)
             : await models.ForAsync(review.ProviderId, review.RequestedModel, ct);
+        if (review.FallbackReason is not null && await models.FallbackAsync(provider, ct) is { } fallback) (client, provider, model) = fallback;
         (review.Provider, review.ProviderKind, review.Model) = (provider, provider.Kind, model);
         return (client, model, provider.Effort);
     }

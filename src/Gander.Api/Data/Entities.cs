@@ -190,6 +190,9 @@ public class AiProvider
 
     /// <summary>Reasoning effort for providers that support it. Null leaves the model's own default.</summary>
     public string? Effort { get; set; }
+
+    /// <summary>Takes over, with its default model, when this one fails. Its own backup is not used after that.</summary>
+    public int? FallbackProviderId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -239,6 +242,9 @@ public class Review
     public int? ProviderId { get; set; }
     public AiProvider? Provider { get; set; }
     public ProviderKind? ProviderKind { get; set; }
+
+    /// <summary>Why the backup provider is doing this instead of the one that was chosen. Null when it is not.</summary>
+    public string? FallbackReason { get; set; }
     public string? Model { get; set; }
 
     /// <summary>Set when this is one half of a comparison, which also picks the provider and model instead of the repository.</summary>

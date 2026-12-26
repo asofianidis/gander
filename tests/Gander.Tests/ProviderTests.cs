@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Gander.Api.Ai;
 using Gander.Api.Data;
+using Gander.Api.GitHub;
 using Gander.Api.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,6 +38,52 @@ public class ProviderTests
         Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/providers/1", Anthropic(secret: ""))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,
             (await admin.PutAsJsonAsync("/api/providers/1", Anthropic(secret: "", baseUrl: "https://evil.example"))).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_backup_takes_over_reviews_and_replies(bool transient)
+    {
+        await using var app = new GanderFactory();
+        var admin = await app.CreateReadyAsync(r => r.Model = "ignored");
+        (await admin.PostAsJsonAsync("/api/providers", new { name = "Backup", kind = "openAI", defaultModel = "gpt", secret = "k" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync("/api/providers/1", new { name = "Claude", kind = "anthropic", defaultModel = "claude-opus-5-6", fallbackProviderId = 1 })).StatusCode);
+        (await admin.PutAsJsonAsync("/api/providers/1", new { name = "Claude", kind = "anthropic", defaultModel = "claude-opus-5-6", fallbackProviderId = 2 })).EnsureSuccessStatusCode();
+        app.Ai.Reply = r => r.Model == "gpt" ? Task.FromResult(FakeAi.WithFinding(2)) : throw new AiException("Overloaded.", transient: transient);
+        app.GitHub.AddPull(1);
+        app.GitHub.Files[1] = [new GhFile("src/app.cs", "added", 1, 0, "@@ -1,1 +1,2 @@\n a\n+b", null)];
+        (await admin.PostAsJsonAsync("/api/reviews", new { repositoryId = 1, prNumber = 1, dryRun = false })).EnsureSuccessStatusCode();
+
+        var review = Assert.Single(await app.DrainAsync());
+        Assert.Equal((ReviewStatus.Completed, "gpt", 2, "Claude failed. Overloaded."), (review.Status, review.Model, review.ProviderId, review.FallbackReason));
+        Assert.Equal(["claude-opus-5-6", "gpt"], app.Ai.Requests.Select(r => r.Model));
+
+        app.Ai.Reply = r => r.Model == "gpt" ? Task.FromResult("""{"reply":"Fair.","verdict":"withdraw"}""") : throw new AiException("Overloaded.", transient: transient);
+        app.GitHub.Comments.Enqueue(new GhPostedComment(2000, "On purpose.", null, 1000, new GhAccount("dev", "User", null)));
+        (await app.CreateClient().SendAsync(FakeGitHub.Webhook("pull_request_review_comment", new { action = "created", repository = app.GitHub.Repositories[0],
+            comment = new GhIssueComment(2000, "On purpose.", "MEMBER", new GhAccount("dev", "User", null), 1000) }))).EnsureSuccessStatusCode();
+        for (var i = 0; i < 100 && await app.WithDbAsync(db => db.ThreadReplies.AnyAsync(r => !r.Done)); i++) await Task.Delay(20);
+        Assert.Equal(FindingState.Dismissed, await app.WithDbAsync(db => db.Findings.Select(f => f.State).SingleAsync()));
+
+        // Without the backup, the same failure is final.
+        (await admin.DeleteAsync("/api/providers/2")).EnsureSuccessStatusCode();
+        Assert.Null(await app.WithDbAsync(db => db.Providers.Select(p => p.FallbackProviderId).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task When_the_backup_fails_too_the_review_fails()
+    {
+        await using var app = new GanderFactory();
+        var admin = await app.CreateReadyAsync();
+        (await admin.PostAsJsonAsync("/api/providers", new { name = "Backup", kind = "openAI", defaultModel = "gpt", secret = "k", fallbackProviderId = 1 })).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync("/api/providers/1", new { name = "Claude", kind = "anthropic", defaultModel = "claude-opus-5-6", fallbackProviderId = 2 })).EnsureSuccessStatusCode();
+        app.Ai.Reply = r => throw new AiException($"No {r.Model}.");
+        app.GitHub.AddPull(1);
+        app.GitHub.Files[1] = [new GhFile("src/app.cs", "added", 1, 0, "@@ -1,1 +1,2 @@\n a\n+b", null)];
+        (await admin.PostAsJsonAsync("/api/reviews", new { repositoryId = 1, prNumber = 1, dryRun = false })).EnsureSuccessStatusCode();
+        var review = Assert.Single(await app.DrainAsync());
+        Assert.Equal((ReviewStatus.Failed, "No gpt.", 2), (review.Status, review.Error, app.Ai.Requests.Count));
     }
 
     [Fact]

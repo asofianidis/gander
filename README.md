@@ -147,6 +147,8 @@ For Bedrock, the IAM policy needs these actions:
 }
 ```
 
+Each provider can have a **backup** that takes over when it fails, such as during an outage or when its quota runs out. The review page says when that happened and why. Your code then goes to the backup provider as well, so only choose one you may send it to. Comparisons never use it.
+
 Spend is an estimate based on the prices in Settings. Anthropic list prices are filled in. Add your own for other providers, or the review shows no cost.
 
 Set a **monthly budget** in Settings to stop reviews when estimated spend reaches it. A repository can have a smaller one of its own, so that a busy one does not use up everything. Models without a price do not count towards it.

@@ -8,14 +8,14 @@ namespace Gander.Api.Ai;
 /// <param name="Id">Set when editing, so blank secrets fall back to the stored ones.</param>
 public record ProviderRequest(
     int? Id, string? Name, ProviderKind Kind, string? DefaultModel, string? Secret, string? SessionToken,
-    string? AwsAccessKeyId, string? Region, string? BaseUrl, string? Effort);
+    string? AwsAccessKeyId, string? Region, string? BaseUrl, string? Effort, int? FallbackProviderId = null);
 
 public record ProviderDto(
     int Id, string Name, ProviderKind Kind, bool IsDefault, string DefaultModel, bool HasSecret,
-    string? AwsAccessKeyId, string? Region, string? BaseUrl, string? Effort)
+    string? AwsAccessKeyId, string? Region, string? BaseUrl, string? Effort, int? FallbackProviderId)
 {
     public static ProviderDto From(AiProvider p) => new(p.Id, p.Name, p.Kind, p.IsDefault, p.DefaultModel,
-        p.EncryptedSecret is not null, p.AwsAccessKeyId, p.Region, p.BaseUrl, p.Effort);
+        p.EncryptedSecret is not null, p.AwsAccessKeyId, p.Region, p.BaseUrl, p.Effort, p.FallbackProviderId);
 }
 
 public record ModelPriceDto(string Model, double InputPerMillion, double OutputPerMillion);
@@ -36,6 +36,7 @@ public static class ProviderEndpoints
         {
             var provider = new AiProvider { Name = "", DefaultModel = "", IsDefault = !await db.Providers.AnyAsync() };
             Apply(provider, req, secrets);
+            await SetFallbackAsync(provider, req.FallbackProviderId, db);
             db.Providers.Add(provider);
             await db.SaveChangesAsync();
             return ProviderDto.From(provider);
@@ -46,6 +47,7 @@ public static class ProviderEndpoints
             var provider = await FindAsync(db, id);
             if (provider.Kind != req.Kind) throw new UserFacingException("Add a new provider to use a different service.");
             Apply(provider, req, secrets);
+            await SetFallbackAsync(provider, req.FallbackProviderId, db);
             await db.SaveChangesAsync();
             return ProviderDto.From(provider);
         }).WithMetadata(new Audited("Changed the AI provider {0}", (db, id) => db.Providers.Where(p => p.Id == id).Select(p => p.Name)));
@@ -62,6 +64,7 @@ public static class ProviderEndpoints
             var provider = await FindAsync(db, id);
             // A model picked for this provider means nothing to the one that replaces it.
             await db.Repositories.Where(r => r.ProviderId == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.Model, (string?)null));
+            await db.Providers.Where(p => p.FallbackProviderId == id).ExecuteUpdateAsync(s => s.SetProperty(p => p.FallbackProviderId, (int?)null));
             db.Providers.Remove(provider);
             if (provider.IsDefault && await db.Providers.OrderBy(p => p.Id).FirstOrDefaultAsync(p => p.Id != id) is { } next)
                 next.IsDefault = true;
@@ -171,6 +174,13 @@ public static class ProviderEndpoints
         if (Blank(req.Secret) is { } secret) p.EncryptedSecret = secrets.Protect(secret);
         if (p.EncryptedSecret is null && (req.Kind == ProviderKind.Anthropic || baseUrl is null))
             throw new UserFacingException("Enter an API key.");
+    }
+
+    private static async Task SetFallbackAsync(AiProvider provider, int? fallbackId, GanderDb db)
+    {
+        if (fallbackId is not null && (fallbackId == provider.Id || !await db.Providers.AnyAsync(p => p.Id == fallbackId)))
+            throw new UserFacingException("Choose another provider as the backup.");
+        provider.FallbackProviderId = fallbackId;
     }
 
     private static async Task<AiProvider> FindAsync(GanderDb db, int id) =>
