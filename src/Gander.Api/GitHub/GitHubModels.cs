@@ -5,7 +5,9 @@ namespace Gander.Api.GitHub;
 public record GhAccount(string Login, string Type, string? AvatarUrl);
 public record GhAppInfo(long Id, string Slug, string Name, GhAccount Owner, string HtmlUrl);
 public record GhAppCredentials(long Id, string Slug, string Name, GhAccount Owner, string HtmlUrl, string Pem, string? WebhookSecret);
-public record GhInstallation(long Id, GhAccount Account, DateTime? SuspendedAt);
+public record GhInstallation(long Id, GhAccount Account, DateTime? SuspendedAt,
+    Dictionary<string, string>? Permissions = null, List<string>? Events = null);
+public record GhCheckRun(long Id);
 public record GhRepository(long Id, string FullName, bool Private, string? DefaultBranch);
 public record GhInstallationRepositories(List<GhRepository> Repositories);
 public record GhToken(string Token, DateTime ExpiresAt);

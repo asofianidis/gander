@@ -192,6 +192,10 @@ namespace Gander.Api.Data.Migrations
                     b.Property<long>("GitHubId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("MissingAccess")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("Suspended")
                         .HasColumnType("INTEGER");
 
@@ -314,6 +318,9 @@ namespace Gander.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("BlockOn")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("CollaboratorsOnly")
                         .HasColumnType("INTEGER");
 
@@ -405,6 +412,9 @@ namespace Gander.Api.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("Attempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("CheckRunId")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Checkpoint")

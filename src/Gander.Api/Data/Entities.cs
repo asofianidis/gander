@@ -67,6 +67,9 @@ public class Installation
     public required string AccountType { get; set; }
     public string? AvatarUrl { get; set; }
     public bool Suspended { get; set; }
+
+    /// <summary>What the app still needs to be allowed, as of the last sync. Empty when nothing is missing or that is unknown.</summary>
+    public string MissingAccess { get; set; } = "";
     public List<Repository> Repositories { get; set; } = [];
 }
 
@@ -104,6 +107,9 @@ public class Repository
     public bool IncludeRelatedCode { get; set; } = true;
     public Severity MinSeverity { get; set; } = Severity.Minor;
     public int MaxComments { get; set; } = 20;
+
+    /// <summary>Fails the check on GitHub while a finding at least this severe is open. Null never does.</summary>
+    public Severity? BlockOn { get; set; }
 
     /// <summary>Newline-separated globs.</summary>
     public string IgnorePaths { get; set; } = "";
@@ -202,6 +208,7 @@ public class Review
     /// <summary>Something that did not stop the review but should be fixed, such as an invalid configuration file.</summary>
     public string? Warning { get; set; }
     public long? GitHubReviewId { get; set; }
+    public long? CheckRunId { get; set; }
 
     public long InputTokens { get; set; }
     public long OutputTokens { get; set; }

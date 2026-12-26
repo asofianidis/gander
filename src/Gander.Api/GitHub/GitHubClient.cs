@@ -103,6 +103,17 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
     public async Task<GhCreatedReview> CreateReviewAsync(Repository repo, int number, GhCreateReview review, CancellationToken ct) =>
         await SendAsync<GhCreatedReview>(HttpMethod.Post, $"repos/{repo.FullName}/pulls/{number}/reviews", review, await TokenAsync(repo, ct), ct);
 
+    public async Task<long> CreateCheckRunAsync(Repository repo, string sha, string? detailsUrl, CancellationToken ct) =>
+        (await SendAsync<GhCheckRun>(HttpMethod.Post, $"repos/{repo.FullName}/check-runs",
+            new { name = "Gander", head_sha = sha, status = "in_progress", details_url = detailsUrl }, await TokenAsync(repo, ct), ct)).Id;
+
+    public async Task CompleteCheckRunAsync(Repository repo, long id, string conclusion, string title, string summary, CancellationToken ct)
+    {
+        using var _ = await SendRawAsync(HttpMethod.Patch, $"repos/{repo.FullName}/check-runs/{id}",
+            new { status = "completed", conclusion, output = new { title, summary = summary.Length > 60_000 ? summary[..60_000] : summary } },
+            await TokenAsync(repo, ct), null, ct);
+    }
+
     public async Task<List<GhPostedReview>> ListReviewsAsync(Repository repo, int number, CancellationToken ct) =>
         await PageAsync<List<GhPostedReview>, GhPostedReview>($"repos/{repo.FullName}/pulls/{number}/reviews", await TokenAsync(repo, ct), x => x, ct);
 

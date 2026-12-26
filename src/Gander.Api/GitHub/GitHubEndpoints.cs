@@ -42,6 +42,7 @@ public static class GitHubEndpoints
                     i.AccountType,
                     i.AvatarUrl,
                     i.Suspended,
+                    i.MissingAccess,
                     repositoryCount = i.Repositories.Count,
                 }).ToListAsync(),
             };
@@ -70,7 +71,7 @@ public static class GitHubEndpoints
                 ["setup_url"] = $"{baseUrl}/api/github/installed",
                 ["setup_on_update"] = true,
                 ["public"] = false,
-                ["default_permissions"] = new { contents = "read", pull_requests = "write", issues = "read", metadata = "read" },
+                ["default_permissions"] = new { contents = "read", pull_requests = "write", checks = "write", issues = "read", metadata = "read" },
             };
             if (reachable)
             {

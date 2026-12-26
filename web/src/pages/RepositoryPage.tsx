@@ -108,6 +108,14 @@ function SettingsForm({ repo }: { repo: Repository }) {
             <Field label="Most comments per review" hint="The most severe findings are kept.">
               <Input type="number" min={1} max={100} required value={form.maxComments} onChange={(e) => set('maxComments', e.target.valueAsNumber)} />
             </Field>
+            <Field label="Fail the check on GitHub" hint="While a finding this severe is open, or if the review could not run. To stop merging, make the Gander check required in the repository's branch rules on GitHub.">
+              <Select value={form.blockOn ?? ''} onChange={(e) => set('blockOn', (e.target.value || null) as Severity | null)}>
+                <option value="">Never</option>
+                <option value="critical">Critical findings</option>
+                <option value="major">Major findings and up</option>
+                <option value="minor">Minor findings and up</option>
+              </Select>
+            </Field>
             <Field label="Ignored paths" hint="One pattern per line, like a .gitignore. Lock files, minified files, dist, vendor and node_modules are always ignored.">
               <Textarea rows={5} value={form.ignorePaths} onChange={(e) => set('ignorePaths', e.target.value)} placeholder={'*.generated.ts\ndocs/'} />
             </Field>

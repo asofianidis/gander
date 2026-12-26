@@ -44,6 +44,7 @@ services.AddSingleton<RunningReviews>();
 services.AddScoped<SpendBudget>();
 services.AddScoped<ReviewQueue>();
 services.AddScoped<FindingTracker>();
+services.AddScoped<CheckRuns>();
 services.AddScoped<ReviewRunner>();
 services.AddHostedService<ReviewWorker>();
 services.AddHostedService<FeedbackSync>();
