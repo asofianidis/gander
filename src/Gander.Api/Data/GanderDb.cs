@@ -40,6 +40,7 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
         model.Entity<Repository>(e =>
         {
             e.HasIndex(r => r.GitHubId).IsUnique();
+            e.HasOne(r => r.Installation).WithMany(i => i.Repositories).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(r => r.Prompt).WithMany().OnDelete(DeleteBehavior.SetNull);
             e.HasOne(r => r.Provider).WithMany().OnDelete(DeleteBehavior.SetNull);
         });

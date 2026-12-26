@@ -167,11 +167,10 @@ namespace Gander.Api.Data.Migrations
                     Id = table.Column<int>(type: "INTEGER", nullable: false)
                         .Annotation("Sqlite:Autoincrement", true),
                     GitHubId = table.Column<long>(type: "INTEGER", nullable: false),
-                    InstallationId = table.Column<int>(type: "INTEGER", nullable: false),
+                    InstallationId = table.Column<int>(type: "INTEGER", nullable: true),
                     FullName = table.Column<string>(type: "TEXT", nullable: false),
                     Private = table.Column<bool>(type: "INTEGER", nullable: false),
                     DefaultBranch = table.Column<string>(type: "TEXT", nullable: false),
-                    Accessible = table.Column<bool>(type: "INTEGER", nullable: false),
                     Enabled = table.Column<bool>(type: "INTEGER", nullable: false),
                     EnabledAt = table.Column<DateTime>(type: "TEXT", nullable: true),
                     PromptId = table.Column<int>(type: "INTEGER", nullable: true),
@@ -194,7 +193,7 @@ namespace Gander.Api.Data.Migrations
                         column: x => x.InstallationId,
                         principalTable: "Installations",
                         principalColumn: "Id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.SetNull);
                     table.ForeignKey(
                         name: "FK_Repositories_Prompts_PromptId",
                         column: x => x.PromptId,

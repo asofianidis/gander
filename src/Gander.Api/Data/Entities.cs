@@ -63,14 +63,13 @@ public class Repository
 {
     public int Id { get; set; }
     public long GitHubId { get; set; }
-    public int InstallationId { get; set; }
-    public Installation Installation { get; set; } = null!;
+
+    /// <summary>Null once the app loses access. The row stays so review history survives.</summary>
+    public int? InstallationId { get; set; }
+    public Installation? Installation { get; set; }
     public required string FullName { get; set; }
     public bool Private { get; set; }
     public string DefaultBranch { get; set; } = "main";
-
-    /// <summary>False once the app loses access. The row stays so review history survives.</summary>
-    public bool Accessible { get; set; } = true;
 
     public bool Enabled { get; set; }
     public DateTime? EnabledAt { get; set; }

@@ -1,0 +1,100 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Gander.Api.GitHub;
+
+namespace Gander.Tests;
+
+/// <summary>An in-memory stand-in for the parts of GitHub's API the app uses.</summary>
+public class FakeGitHub
+{
+    public const string WebhookSecret = "hook-secret";
+    public static readonly string PrivateKey = CreateKey();
+
+    public List<GhRepository> Repositories { get; } = [new(100, "acme/widgets", true, "main")];
+    public ConcurrentDictionary<int, GhPull> Pulls { get; } = new();
+    public ConcurrentDictionary<int, List<GhFile>> Files { get; } = new();
+    public ConcurrentDictionary<string, string> Contents { get; } = new();
+    public ConcurrentQueue<GhCreateReview> Reviews { get; } = new();
+    public ConcurrentQueue<GhPostedComment> Comments { get; } = new();
+
+    /// <summary>Makes GitHub reject reviews that carry inline comments, as it does for lines outside the diff.</summary>
+    public bool RejectInlineComments { get; set; }
+
+    public GhPull AddPull(int number, string sha = "sha1", string author = "dev", string type = "User",
+        bool draft = false, string association = "MEMBER", DateTime? createdAt = null)
+    {
+        var pull = new GhPull(number, $"PR {number}", "Body", "open", draft, $"https://github.com/acme/widgets/pull/{number}",
+            new GhAccount(author, type, null), association, new GhRef(sha, "feature"), new GhRef("base", "main"),
+            createdAt ?? DateTime.UtcNow, 3, 1);
+        Pulls[number] = pull;
+        return pull;
+    }
+
+    public static HttpRequestMessage Webhook(string eventName, object payload, string secret = WebhookSecret)
+    {
+        var body = JsonSerializer.SerializeToUtf8Bytes(payload, GitHubClient.Json);
+        var request = new HttpRequestMessage(HttpMethod.Post, GitHubEndpoints.WebhookPath) { Content = new ByteArrayContent(body) };
+        request.Headers.Add("X-GitHub-Event", eventName);
+        request.Headers.Add("X-Hub-Signature-256",
+            "sha256=" + Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), body)));
+        return request;
+    }
+
+    private static string CreateKey()
+    {
+        using var rsa = RSA.Create(2048);
+        return rsa.ExportRSAPrivateKeyPem();
+    }
+
+    public class Handler(FakeGitHub hub) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            Match m;
+            if (path.StartsWith("/app-manifests/"))
+                return Ok(new GhAppCredentials(7, "gander-x", "Gander x", Owner, "https://github.com/apps/gander-x", PrivateKey, WebhookSecret));
+            if (path == "/app") return Ok(new GhAppInfo(1, "gander-test", "Gander test", Owner, "https://github.com/apps/gander-test"));
+            if (path == "/app/installations") return Ok(new[] { new GhInstallation(10, Owner, null) });
+            if (path.EndsWith("/access_tokens")) return Ok(new GhToken("tok", DateTime.UtcNow.AddHours(1)));
+            if (path == "/installation/repositories") return Ok(new GhInstallationRepositories(hub.Repositories));
+            if (path.EndsWith("/reactions")) return Ok(new { id = 1 });
+            if (path.EndsWith("/pulls")) return Ok(hub.Pulls.Values.ToList());
+            if ((m = Regex.Match(path, @"/contents/(.+)$")).Success)
+                return hub.Contents.TryGetValue(m.Groups[1].Value, out var text)
+                    ? new HttpResponseMessage { Content = new StringContent(text) }
+                    : Error(HttpStatusCode.NotFound, "Not Found");
+            if ((m = Regex.Match(path, @"/pulls/(\d+)(/\w+)?$")).Success)
+            {
+                var number = int.Parse(m.Groups[1].Value);
+                switch (m.Groups[2].Value)
+                {
+                    case "/files": return Ok(hub.Files.GetValueOrDefault(number, []));
+                    case "/comments": return Ok(hub.Comments.ToList());
+                    case "/reviews":
+                        var review = (await request.Content!.ReadFromJsonAsync<GhCreateReview>(GitHubClient.Json, ct))!;
+                        if (hub.RejectInlineComments && review.Comments.Count > 0)
+                            return Error(HttpStatusCode.UnprocessableEntity, "Line could not be resolved");
+                        hub.Reviews.Enqueue(review);
+                        foreach (var c in review.Comments)
+                            hub.Comments.Enqueue(new GhPostedComment(1000 + hub.Comments.Count, c.Body, new GhReactions(0, 0)));
+                        return Ok(new GhCreatedReview(500 + hub.Reviews.Count));
+                    default:
+                        return hub.Pulls.TryGetValue(number, out var pull) ? Ok(pull) : Error(HttpStatusCode.NotFound, "Not Found");
+                }
+            }
+
+            return Error(HttpStatusCode.NotFound, $"Unexpected request: {path}");
+        }
+
+        private static GhAccount Owner => new("acme", "Organization", null);
+        private static HttpResponseMessage Ok(object value) => new() { Content = JsonContent.Create(value, value.GetType(), options: GitHubClient.Json) };
+        private static HttpResponseMessage Error(HttpStatusCode status, string message) =>
+            new(status) { Content = JsonContent.Create(new { message }) };
+    }
+}

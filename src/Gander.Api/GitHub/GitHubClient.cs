@@ -1,0 +1,205 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Gander.Api.Data;
+using Gander.Api.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+
+namespace Gander.Api.GitHub;
+
+public class GitHubException(HttpStatusCode status, string message) : Exception(message)
+{
+    public HttpStatusCode Status => status;
+}
+
+/// <summary>Talks to GitHub as this instance's app, or as one of its installations.</summary>
+public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets, IMemoryCache cache, IConfiguration config)
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private readonly string _api = (config["GitHub:ApiUrl"] ?? "https://api.github.com").TrimEnd('/');
+
+    public Task<GhAppCredentials> ConvertManifestAsync(string code, CancellationToken ct) =>
+        SendAsync<GhAppCredentials>(HttpMethod.Post, $"app-manifests/{Uri.EscapeDataString(code)}/conversions", null, null, ct);
+
+    /// <summary>Checks a manually entered app id and key, returning the app they belong to.</summary>
+    public async Task<GhAppInfo> VerifyAppAsync(long appId, string privateKey, CancellationToken ct)
+    {
+        string jwt;
+        try { jwt = CreateJwt(appId, privateKey); }
+        catch (Exception e) when (e is ArgumentException or CryptographicException)
+        {
+            throw new UserFacingException("That private key is not a valid PEM file.");
+        }
+
+        try { return await SendAsync<GhAppInfo>(HttpMethod.Get, "app", null, jwt, ct); }
+        catch (GitHubException e) { throw new UserFacingException($"GitHub rejected those credentials: {e.Message}"); }
+    }
+
+    public async Task<List<GhInstallation>> ListInstallationsAsync(CancellationToken ct) =>
+        await PageAsync<List<GhInstallation>, GhInstallation>("app/installations", await AppJwtAsync(ct), x => x, ct);
+
+    public async Task<List<GhRepository>> ListRepositoriesAsync(long installationId, CancellationToken ct) =>
+        await PageAsync<GhInstallationRepositories, GhRepository>("installation/repositories",
+            await InstallationTokenAsync(installationId, ct), x => x.Repositories, ct);
+
+    public async Task<GhPull> GetPullAsync(Repository repo, int number, CancellationToken ct) =>
+        await SendAsync<GhPull>(HttpMethod.Get, $"repos/{repo.FullName}/pulls/{number}", null, await TokenAsync(repo, ct), ct);
+
+    public async Task<List<GhPull>> ListOpenPullsAsync(Repository repo, CancellationToken ct) =>
+        await PageAsync<List<GhPull>, GhPull>($"repos/{repo.FullName}/pulls?state=open", await TokenAsync(repo, ct), x => x, ct);
+
+    public async Task<List<GhFile>> ListFilesAsync(Repository repo, int number, CancellationToken ct) =>
+        await PageAsync<List<GhFile>, GhFile>($"repos/{repo.FullName}/pulls/{number}/files", await TokenAsync(repo, ct), x => x, ct);
+
+    /// <summary>Returns a file's text at a commit, or null if it cannot be read as a file.</summary>
+    public async Task<string?> GetFileAsync(Repository repo, string path, string sha, CancellationToken ct)
+    {
+        var escaped = string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
+        try
+        {
+            using var response = await SendRawAsync(HttpMethod.Get, $"repos/{repo.FullName}/contents/{escaped}?ref={sha}", null,
+                await TokenAsync(repo, ct), "application/vnd.github.raw+json", ct);
+            return await response.Content.ReadAsStringAsync(ct);
+        }
+        catch (GitHubException e) when (e.Status is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+        {
+            return null;
+        }
+    }
+
+    public async Task<GhCreatedReview> CreateReviewAsync(Repository repo, int number, GhCreateReview review, CancellationToken ct) =>
+        await SendAsync<GhCreatedReview>(HttpMethod.Post, $"repos/{repo.FullName}/pulls/{number}/reviews", review, await TokenAsync(repo, ct), ct);
+
+    public async Task<List<GhPostedComment>> ListReviewCommentsAsync(Repository repo, int number, CancellationToken ct) =>
+        await PageAsync<List<GhPostedComment>, GhPostedComment>($"repos/{repo.FullName}/pulls/{number}/comments",
+            await TokenAsync(repo, ct), x => x, ct);
+
+    public async Task ReactToCommentAsync(Repository repo, long commentId, string reaction, CancellationToken ct)
+    {
+        using var _ = await SendRawAsync(HttpMethod.Post, $"repos/{repo.FullName}/issues/comments/{commentId}/reactions",
+            new { content = reaction }, await TokenAsync(repo, ct), null, ct);
+    }
+
+    public static string CreateJwt(long appId, string privateKey)
+    {
+        using var rsa = RSA.Create();
+        rsa.ImportFromPem(privateKey);
+        // Backdated a minute to tolerate clock drift, as GitHub recommends.
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var header = Base64Url("""{"alg":"RS256","typ":"JWT"}"""u8);
+        var payload = Base64Url(JsonSerializer.SerializeToUtf8Bytes(new { iat = now - 60, exp = now + 540, iss = appId.ToString() }));
+        var signature = rsa.SignData(Encoding.ASCII.GetBytes($"{header}.{payload}"), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        return $"{header}.{payload}.{Base64Url(signature)}";
+
+        static string Base64Url(ReadOnlySpan<byte> bytes) => System.Buffers.Text.Base64Url.EncodeToString(bytes);
+    }
+
+    private async Task<string> AppJwtAsync(CancellationToken ct)
+    {
+        var app = await db.GitHubApps.AsNoTracking().SingleOrDefaultAsync(ct)
+            ?? throw new UserFacingException("Connect a GitHub App first.");
+        return CreateJwt(app.AppId, secrets.Unprotect(app.EncryptedPrivateKey));
+    }
+
+    private async Task<string> TokenAsync(Repository repo, CancellationToken ct)
+    {
+        var installation = repo.Installation
+            ?? await db.Installations.AsNoTracking().SingleOrDefaultAsync(i => i.Id == repo.InstallationId, ct)
+            ?? throw new UserFacingException($"The GitHub App no longer has access to {repo.FullName}.");
+        return await InstallationTokenAsync(installation.GitHubId, ct);
+    }
+
+    private async Task<string> InstallationTokenAsync(long installationId, CancellationToken ct)
+    {
+        var key = $"github-token:{installationId}";
+        if (cache.TryGetValue(key, out string? cached)) return cached!;
+        var token = await SendAsync<GhToken>(HttpMethod.Post, $"app/installations/{installationId}/access_tokens", null, await AppJwtAsync(ct), ct);
+        // Tokens last an hour. Renew early so one cannot expire in the middle of a review.
+        var lifetime = token.ExpiresAt.ToUniversalTime() - DateTime.UtcNow - TimeSpan.FromMinutes(10);
+        if (lifetime > TimeSpan.Zero) cache.Set(key, token.Token, lifetime);
+        return token.Token;
+    }
+
+    private async Task<List<TItem>> PageAsync<TPage, TItem>(string path, string token, Func<TPage, List<TItem>> items, CancellationToken ct)
+    {
+        const int size = 100;
+        var all = new List<TItem>();
+        for (var page = 1; ; page++)
+        {
+            var separator = path.Contains('?') ? '&' : '?';
+            var batch = items(await SendAsync<TPage>(HttpMethod.Get, $"{path}{separator}per_page={size}&page={page}", null, token, ct));
+            all.AddRange(batch);
+            if (batch.Count < size) return all;
+        }
+    }
+
+    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, string? token, CancellationToken ct)
+    {
+        using var response = await SendRawAsync(method, path, body, token, null, ct);
+        return (await response.Content.ReadFromJsonAsync<T>(Json, ct))!;
+    }
+
+    private async Task<HttpResponseMessage> SendRawAsync(
+        HttpMethod method, string path, object? body, string? token, string? accept, CancellationToken ct)
+    {
+        const int maxAttempts = 3;
+        for (var attempt = 1; ; attempt++)
+        {
+            using var request = new HttpRequestMessage(method, $"{_api}/{path}");
+            request.Headers.Accept.ParseAdd(accept ?? "application/vnd.github+json");
+            request.Headers.UserAgent.ParseAdd("gander");
+            request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+            if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (body is not null) request.Content = JsonContent.Create(body, body.GetType(), options: Json);
+
+            // Only reads are retried: repeating a write could post the same review twice.
+            var canRetry = method == HttpMethod.Get && attempt < maxAttempts;
+            HttpResponseMessage response;
+            try
+            {
+                response = await http.SendAsync(request, ct);
+            }
+            catch (HttpRequestException) when (canRetry)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(attempt), ct);
+                continue;
+            }
+
+            if (response.IsSuccessStatusCode) return response;
+            using (response)
+            {
+                var retryAfter = response.Headers.RetryAfter?.Delta;
+                var transient = (int)response.StatusCode >= 500 || retryAfter is { TotalSeconds: <= 60 };
+                if (!canRetry || !transient)
+                    throw new GitHubException(response.StatusCode, await ReadErrorAsync(response, ct));
+                await Task.Delay(retryAfter ?? TimeSpan.FromSeconds(attempt), ct);
+            }
+        }
+    }
+
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        var text = await response.Content.ReadAsStringAsync(ct);
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            var message = doc.RootElement.GetProperty("message").GetString();
+            var details = doc.RootElement.TryGetProperty("errors", out var errors) ? $" {errors.GetRawText()}" : "";
+            return $"GitHub returned {(int)response.StatusCode}: {message}{details}";
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return $"GitHub returned {(int)response.StatusCode}.";
+        }
+    }
+}
