@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Gander.Api.Ai;
+using Gander.Api.Alerts;
 using Gander.Api.Data;
 using Gander.Api.GitHub;
 using Gander.Api.Infrastructure;
@@ -13,7 +14,7 @@ namespace Gander.Api.Reviews;
 /// <summary>Runs one review from start to finish.</summary>
 public class ReviewRunner(
     GanderDb db, GitHubClient github, ModelChoice models, ReviewSignal signal, SpendBudget budget, FindingTracker tracker, CheckRuns checks,
-    RunningReviews running, IConfiguration config, ILogger<ReviewRunner> log)
+    AlertSender alerts, RunningReviews running, IConfiguration config, ILogger<ReviewRunner> log)
 {
     // Roughly 60-80K tokens. Models find more in a few focused passes than in one enormous one.
     private const int MaxCharsPerCall = 240_000;
@@ -80,6 +81,7 @@ public class ReviewRunner(
         // Not the review's own token, which a cancelled review has already used up.
         await checks.FinishAsync(review, stopping);
         if (review.Status == ReviewStatus.Failed) await ReportFailureAsync(review, ct);
+        await alerts.ReviewFinishedAsync(review, stopping);
     }
 
     private class BudgetUsedUpException : Exception;

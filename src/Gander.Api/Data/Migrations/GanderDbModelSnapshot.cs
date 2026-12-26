@@ -234,6 +234,33 @@ namespace Gander.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("AlertError")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("AlertOnBudget")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("AlertOnCritical")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("AlertOnFailure")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("AlertService")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EncryptedAlertUrl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastBudgetAlert")
+                        .HasColumnType("TEXT");
+
                     b.Property<double?>("MonthlyBudgetUsd")
                         .HasColumnType("REAL");
 

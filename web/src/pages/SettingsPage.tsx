@@ -6,11 +6,12 @@ import { useSession } from '../components/session'
 import { Badge, Button, Card, Dialog, ErrorNote, Field, Input, Loaded, PageHeader, Select, Toggle } from '../components/ui'
 import { api, queries } from '../lib/api'
 import { formatCost } from '../lib/format'
-import type { ModelPrice, Role, Settings, User } from '../lib/types'
+import type { AlertSettings, ModelPrice, Role, Settings, User } from '../lib/types'
 
 export function SettingsPage() {
   const settings = useQuery(queries.settings)
   const prices = useQuery(queries.prices)
+  const alerts = useQuery(queries.alerts)
   return (
     <>
       <PageHeader title="Settings" />
@@ -18,6 +19,7 @@ export function SettingsPage() {
         <Team />
         <Loaded query={settings}>{(s) => <Polling settings={s} />}</Loaded>
         <Loaded query={settings}>{(s) => <Budget settings={s} />}</Loaded>
+        <Loaded query={alerts}>{(a) => <Alerts alerts={a} />}</Loaded>
         <Loaded query={prices}>{(p) => <Prices prices={p} />}</Loaded>
         <Password />
       </div>
@@ -176,6 +178,58 @@ function Budget({ settings }: { settings: Settings }) {
         </Field>
         <ErrorNote error={save.error} />
         {isAdmin && <Button type="submit" pending={save.isPending}>{save.isSuccess ? 'Saved' : 'Save'}</Button>}
+      </form>
+    </Card>
+  )
+}
+
+function Alerts({ alerts }: { alerts: AlertSettings }) {
+  const { isAdmin } = useSession()
+  const client = useQueryClient()
+  const [form, setForm] = useState(alerts)
+  const [url, setUrl] = useState('')
+  const refresh = () => client.invalidateQueries({ queryKey: ['alerts'] })
+  const test = useMutation({ mutationFn: () => api.post('/alerts/test', {}), onSettled: refresh })
+  const save = useMutation({ mutationFn: () => api.put('/alerts', { ...form, url }), onSuccess: () => { setUrl(''); return refresh() } })
+  const set = (patch: Partial<AlertSettings>) => {
+    save.reset()
+    test.reset()
+    setForm({ ...form, ...patch })
+  }
+  const saved = alerts.service !== null && form.service === alerts.service
+  return (
+    <Card title="Alerts" description="Post to a channel when something needs attention. Messages include repository names, pull request titles and finding titles.">
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); test.reset(); save.mutate() }}>
+        <Field label="Send to">
+          <Select disabled={!isAdmin} className="!w-48" value={form.service ?? ''} onChange={(e) => set({ service: (e.target.value || null) as AlertSettings['service'] })}>
+            <option value="">Nowhere</option>
+            <option value="slack">Slack</option>
+            <option value="teams">Microsoft Teams</option>
+          </Select>
+        </Field>
+        {form.service && (
+          <>
+            {isAdmin && (
+              <Field
+                label="Webhook address"
+                hint={form.service === 'slack' ? 'Create an app at api.slack.com/apps and add an incoming webhook to it.' : 'In the Teams channel, open Workflows and add the one that posts to a channel when a webhook request is received.'}
+              >
+                <Input type="url" pattern="https://.*" title="An address that starts with https://" autoComplete="off" required={!saved} placeholder={saved ? 'Saved. Leave empty to keep it.' : 'https://'} value={url} onChange={(e) => { save.reset(); setUrl(e.target.value) }} />
+              </Field>
+            )}
+            <Toggle label="Critical findings" checked={form.onCritical} disabled={!isAdmin} onChange={(onCritical) => set({ onCritical })} />
+            <Toggle label="Failed reviews" hint="Sent once while the reason stays the same." checked={form.onFailure} disabled={!isAdmin} onChange={(onFailure) => set({ onFailure })} />
+            <Toggle label="Budget" hint="At 80% and when it runs out." checked={form.onBudget} disabled={!isAdmin} onChange={(onBudget) => set({ onBudget })} />
+          </>
+        )}
+        <ErrorNote error={save.error ?? test.error ?? (saved && alerts.error ? `The last message was not delivered. ${alerts.error}` : null)} />
+        {isAdmin && (
+          <div className="flex items-center gap-3">
+            <Button type="submit" pending={save.isPending}>{save.isSuccess ? 'Saved' : 'Save'}</Button>
+            {saved && <Button variant="ghost" pending={test.isPending} onClick={() => test.mutate()}>Send a test</Button>}
+            {test.isSuccess && <span role="status" className="text-good">Sent.</span>}
+          </div>
+        )}
       </form>
     </Card>
   )

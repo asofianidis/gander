@@ -209,6 +209,14 @@ export interface Settings {
   spentThisMonthUsd: number
 }
 
+export interface AlertSettings {
+  service: 'slack' | 'teams' | null
+  onCritical: boolean
+  onFailure: boolean
+  onBudget: boolean
+  error: string | null
+}
+
 export interface Totals {
   reviews: number
   pullRequests: number

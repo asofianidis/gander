@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Gander.Api.Ai;
+using Gander.Api.Alerts;
 using Gander.Api.Analytics;
 using Gander.Api.Auth;
 using Gander.Api.Data;
@@ -44,6 +45,9 @@ services.AddSingleton<ReviewSignal>();
 services.AddSingleton<RunningReviews>();
 services.AddScoped<SpendBudget>();
 services.AddScoped<ModelChoice>();
+// The address is a secret and the default loggers write it out. Redirects are off so it only goes where the admin said.
+services.AddHttpClient<AlertSender>(c => c.Timeout = TimeSpan.FromSeconds(10)).RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 services.AddScoped<ReviewQueue>();
 services.AddScoped<FindingTracker>();
 services.AddScoped<CheckRuns>();
@@ -120,6 +124,7 @@ api.MapProviders();
 api.MapPrompts();
 api.MapReviews();
 api.MapComparisons();
+api.MapAlerts();
 api.MapAnalytics();
 
 app.Map("/api/{**path}", () => Results.NotFound());

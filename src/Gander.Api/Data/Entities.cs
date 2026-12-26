@@ -6,6 +6,7 @@ public enum ReviewTrigger { Opened, Push, Command, Manual }
 public enum ReviewStatus { Queued, Running, Completed, Failed, Superseded, Cancelled, Skipped }
 /// <summary>The two sides of a comparison.</summary>
 public enum Variant { A, B }
+public enum AlertService { Slack, Teams }
 public enum FindingState { Open, Fixed, Dismissed }
 public enum RiskLevel { Low, Medium, High }
 
@@ -44,6 +45,19 @@ public class InstanceSettings
 
     /// <summary>Null means no limit.</summary>
     public double? MonthlyBudgetUsd { get; set; }
+
+    /// <summary>Null means alerts are off.</summary>
+    public AlertService? AlertService { get; set; }
+    public string? EncryptedAlertUrl { get; set; }
+    public bool AlertOnCritical { get; set; } = true;
+    public bool AlertOnFailure { get; set; } = true;
+    public bool AlertOnBudget { get; set; } = true;
+
+    /// <summary>Why the last alert was not delivered. Null when it was.</summary>
+    public string? AlertError { get; set; }
+
+    /// <summary>Month and percentage of the last budget alert, such as "2026-12 80", so each is sent once.</summary>
+    public string? LastBudgetAlert { get; set; }
 }
 
 /// <summary>The GitHub App this instance acts as. There is at most one.</summary>
