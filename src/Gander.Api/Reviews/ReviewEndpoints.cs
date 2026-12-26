@@ -97,7 +97,7 @@ public static class ReviewEndpoints
             var waiting = await db.Reviews.Where(r => r.Id == id && r.Status == ReviewStatus.Queued).ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.Status, ReviewStatus.Cancelled).SetProperty(r => r.CompletedAt, DateTime.UtcNow)
                 .SetProperty(r => r.NextAttemptAt, (DateTime?)null).SetProperty(r => r.Checkpoint, (string?)null));
-            if (waiting == 0 && !running.Cancel(id)) throw new UserFacingException("This review is not running.", 409);
+            if (waiting == 0 && !running.Cancel(id)) throw new UserFacingException("This review is not running, or is already being posted.", 409);
             // A running review reports its own end, but one waiting for another attempt has nobody to do it.
             if (waiting > 0) await checks.FinishAsync(await db.Reviews.Include(r => r.Repository.Installation).SingleAsync(r => r.Id == id, ct), ct);
             return Results.NoContent();

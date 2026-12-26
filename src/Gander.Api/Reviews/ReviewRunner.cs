@@ -23,13 +23,16 @@ public class ReviewRunner(
     private const int MaxRelatedChars = 30_000;
     private const int MaxGuidelineChars = 20_000;
     private const int MaxAttempts = 4;
+    // Each file is a request, and GitHub allows an installation about 5,000 an hour.
+    private const int MaxFullFiles = 300;
 
     /// <param name="stopping">Cancelled when the app shuts down, unlike when somebody cancels just this review.</param>
     public async Task RunAsync(int reviewId, CancellationToken stopping)
     {
-        var ct = running.Add(reviewId, stopping).Token;
-        try { await RunAsync(reviewId, ct, stopping); }
-        finally { running.Remove(reviewId); }
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        running.Add(reviewId, source);
+        try { await RunAsync(reviewId, source.Token, stopping); }
+        finally { running.Commit(reviewId); }
     }
 
     private async Task RunAsync(int reviewId, CancellationToken ct, CancellationToken stopping)
@@ -45,7 +48,8 @@ public class ReviewRunner(
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            review.Status = ReviewStatus.Cancelled;
+            // A push stops the review of the commit before it.
+            review.Status = await IsReplacedAsync(review, stopping) ? ReviewStatus.Superseded : ReviewStatus.Cancelled;
         }
         catch (BudgetUsedUpException)
         {
@@ -248,6 +252,8 @@ public class ReviewRunner(
                 return;
             }
 
+            if (!running.Commit(review.Id)) await Task.Delay(Timeout.Infinite, ct); // Cancelled at this very moment.
+
             // Staying quiet when a push adds nothing new keeps busy pull requests readable.
             var quiet = review.Findings.Count == 0 && skipped.All(f => !f.Missed) && review.Trigger == ReviewTrigger.Push
                 && await db.Reviews.AnyAsync(r => r.RepositoryId == repo.Id && r.PrNumber == review.PrNumber && r.GitHubReviewId != null, ct);
@@ -262,6 +268,15 @@ public class ReviewRunner(
 
         bool IsSaved(AiRequest request) => checkpoint.ContainsKey(Key(request));
 
+        async Task CountAsync(AiReply reply)
+        {
+            review.InputTokens += reply.InputTokens;
+            review.OutputTokens += reply.OutputTokens;
+            (review.Model, var price) = await models.PriceAsync(model, reply, ct);
+            cost += price;
+            review.CostUsd = cost;
+        }
+
         async Task<ModelReview> AskAsync(AiRequest request)
         {
             var key = Key(request);
@@ -269,12 +284,14 @@ public class ReviewRunner(
 
             for (var attempt = 1; ; attempt++)
             {
-                var reply = await client.CompleteAsync(request, ct);
-                review.InputTokens += reply.InputTokens;
-                review.OutputTokens += reply.OutputTokens;
-                (review.Model, var price) = await models.PriceAsync(model, reply, ct);
-                cost += price;
-                review.CostUsd = cost;
+                AiReply reply;
+                try { reply = await client.CompleteAsync(request, ct); }
+                catch (AiException e) when (e.Billed is not null)
+                {
+                    await CountAsync(e.Billed);
+                    throw;
+                }
+                await CountAsync(reply);
 
                 try
                 {
@@ -435,7 +452,7 @@ public class ReviewRunner(
         var batches = new List<List<ReviewFile>>();
         var skipped = new List<SkippedFile>();
         var unchanged = new List<string>();
-        var room = 0;
+        var (room, fetched) = (0, 0);
 
         var all = await github.ListFilesAsync(repo, pull.Number, ct);
         // GitHub lists at most 3,000 files, and then a missing one means nothing.
@@ -449,8 +466,8 @@ public class ReviewRunner(
 
             var diff = new DiffFile(file.Filename, file.Patch);
             string? content = null;
-            // An added file is already complete in its diff.
-            if (repo.IncludeFileContext && file.Status is ("modified" or "renamed" or "changed"))
+            // An added file is already complete in its diff. In a very large pull request, the last room is better spent on more diffs.
+            if (repo.IncludeFileContext && file.Status is ("modified" or "renamed" or "changed") && batches.Count < MaxCalls && fetched++ < MaxFullFiles)
             {
                 content = await github.GetFileAsync(repo, file.Filename, pull.Head.Sha, ct);
                 if (content?.Length > MaxContextChars) content = null;

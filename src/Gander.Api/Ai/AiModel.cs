@@ -13,8 +13,10 @@ public record AiModelInfo(string Id, string Name, string Group);
 
 /// <summary>A failure the user can act on, such as a bad key or an unknown model.</summary>
 /// <param name="transient">The same request may work later, as with rate limits and outages.</param>
-public class AiException(string message, Exception? inner = null, bool transient = false) : Exception(message, inner)
+/// <param name="billed">What an answer that could not be used still cost.</param>
+public class AiException(string message, Exception? inner = null, bool transient = false, AiReply? billed = null) : Exception(message, inner)
 {
+    public AiReply? Billed => billed;
     public bool Transient => transient;
 
     public static bool IsTransientStatus(int status) => status is 408 or 409 or 429 or >= 500;

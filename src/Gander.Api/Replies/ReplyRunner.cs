@@ -46,15 +46,14 @@ public class ReplyRunner(
         if (file?.Length > MaxFileChars) file = null;
         var (client, provider, model) = await models.ForAsync(repo.ProviderId, repo.Model, ct);
         var conversation = thread.Where(c => c.Id != root && c.Id <= comment.Id).Select(c => (IsOurs(c) ? "You" : c.User?.Login ?? "ghost", c.Body.Replace(Marker, "").Trim()));
-        var answer = await client.CompleteAsync(new AiRequest(model, ReplyPrompt.System, ReplyPrompt.BuildUser(finding, file, conversation), ReplyPrompt.Schema, provider.Effort), ct);
-
-        // Counted with the review the finding came from, so the dashboard and the budget include it.
-        var (_, cost) = await models.PriceAsync(model, answer, ct);
-        await db.Reviews.Where(r => r.Id == review.Id).ExecuteUpdateAsync(s => s
-            .SetProperty(r => r.InputTokens, r => r.InputTokens + answer.InputTokens)
-            .SetProperty(r => r.OutputTokens, r => r.OutputTokens + answer.OutputTokens)
-            .SetProperty(r => r.CostUsd, r => r.CostUsd + cost), ct);
-        await alerts.CheckBudgetAsync(ct);
+        AiReply answer;
+        try { answer = await client.CompleteAsync(new AiRequest(model, ReplyPrompt.System, ReplyPrompt.BuildUser(finding, file, conversation), ReplyPrompt.Schema, provider.Effort), ct); }
+        catch (AiException e) when (e.Billed is not null)
+        {
+            await CountAsync(e.Billed);
+            throw;
+        }
+        await CountAsync(answer);
 
         ModelReply parsed;
         try { parsed = ReplyPrompt.Parse(answer.Text); }
@@ -63,6 +62,17 @@ public class ReplyRunner(
         await github.ReplyToReviewCommentAsync(repo, review.PrNumber, root, $"{ReviewComment.Clean(parsed.Reply.Trim())}\n\n{Marker}", ct);
         if (finding.State == FindingState.Open && parsed.Verdict != ReplyVerdict.Keep)
             await SetStateAsync(parsed.Verdict == ReplyVerdict.Fixed ? FindingState.Fixed : FindingState.Dismissed, parsed.Verdict == ReplyVerdict.Fixed ? pull.Head.Sha : null);
+
+        // Counted with the review the finding came from, so the dashboard and the budget include it.
+        async Task CountAsync(AiReply billed)
+        {
+            var (_, cost) = await models.PriceAsync(model, billed, ct);
+            await db.Reviews.Where(r => r.Id == review.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.InputTokens, r => r.InputTokens + billed.InputTokens)
+                .SetProperty(r => r.OutputTokens, r => r.OutputTokens + billed.OutputTokens)
+                .SetProperty(r => r.CostUsd, r => r.CostUsd + cost), ct);
+            await alerts.CheckBudgetAsync(ct);
+        }
 
         static bool IsOurs(GhPostedComment c) => c.Body.Contains(Marker);
 
