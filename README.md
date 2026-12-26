@@ -8,7 +8,7 @@ It runs on your server, with your own Anthropic, OpenAI or AWS Bedrock account. 
 
 ## What it does
 
-- **Reviews pull requests** with inline comments and suggested changes, and reviews again when new commits arrive without repeating itself.
+- **Reviews pull requests** with inline comments and suggested changes, and reviews what changed when new commits arrive, without repeating itself.
 - **Uses your prompt.** Write one for the whole organization or one per repository. Every edit is a new version, and you can try a prompt on a real pull request without posting anything.
 - **Works with your models.** Anthropic, OpenAI, any OpenAI-compatible server, or anything in the Bedrock model catalog, chosen per repository.
 - **Shows how it is going.** Findings by severity and category, time, spend, and how often people found the comments helpful, by repository, model and prompt version.
@@ -75,6 +75,8 @@ For Bedrock, the IAM policy needs these actions:
 
 Spend is an estimate based on the prices in Settings. Anthropic list prices are filled in. Add your own for other providers, or the review shows no cost.
 
+Set a **monthly budget** in Settings to stop reviews when estimated spend reaches it. Models without a price do not count towards it.
+
 ## Configuration
 
 Almost everything is set in the app. These environment variables cover the rest:
@@ -92,7 +94,7 @@ Almost everything is set in the app. These environment variables cover the rest:
 - API keys and the GitHub App's private key are encrypted in the database. The encryption keys are in the same data directory, so **protect that directory and its backups like a password**.
 - The GitHub App can read code and comment on pull requests. It has no permission to push or merge, and Gander never approves a pull request.
 - Pull request text is untrusted, and a pull request can try to talk the model into a good review. Gander tells the model to ignore instructions in the code and gives it no tools, so the worst case is a misleading comment. Do not use reviews as your only merge gate.
-- On a public repository anyone can open a pull request, and each review costs tokens. Turn on **Collaborators only** for the repository to limit that.
+- On a public repository anyone can open a pull request, and each review costs tokens. **Collaborators only** is on by default for public repositories added from now on. Check it on the ones you added earlier, and set a monthly budget as a second limit.
 
 To report a vulnerability, use [GitHub's private reporting](https://github.com/asofianidis/gander/security/advisories/new).
 

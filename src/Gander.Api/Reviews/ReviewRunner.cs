@@ -12,7 +12,8 @@ namespace Gander.Api.Reviews;
 
 /// <summary>Runs one review from start to finish.</summary>
 public class ReviewRunner(
-    GanderDb db, GitHubClient github, IAiClientFactory ai, SecretProtector secrets, ReviewSignal signal, IConfiguration config, ILogger<ReviewRunner> log)
+    GanderDb db, GitHubClient github, IAiClientFactory ai, SecretProtector secrets, ReviewSignal signal, SpendBudget budget,
+    RunningReviews running, IConfiguration config, ILogger<ReviewRunner> log)
 {
     // Roughly 60-80K tokens. Models find more in a few focused passes than in one enormous one.
     private const int MaxCharsPerCall = 240_000;
@@ -20,16 +21,32 @@ public class ReviewRunner(
     private const int MaxContextChars = 60_000;
     private const int MaxAttempts = 4;
 
-    public async Task RunAsync(int reviewId, CancellationToken ct)
+    /// <param name="stopping">Cancelled when the app shuts down, unlike when somebody cancels just this review.</param>
+    public async Task RunAsync(int reviewId, CancellationToken stopping)
+    {
+        var ct = running.Add(reviewId, stopping).Token;
+        try { await RunAsync(reviewId, ct, stopping); }
+        finally { running.Remove(reviewId); }
+    }
+
+    private async Task RunAsync(int reviewId, CancellationToken ct, CancellationToken stopping)
     {
         var review = await db.Reviews.Include(r => r.Repository.Installation).SingleAsync(r => r.Id == reviewId, ct);
         try
         {
             await ReviewAsync(review, ct);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
             throw; // Shutting down. The worker puts it back in the queue.
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            review.Status = ReviewStatus.Cancelled;
+        }
+        catch (BudgetUsedUpException)
+        {
+            (review.Status, review.Error) = (ReviewStatus.Skipped, SpendBudget.UsedUp);
         }
         catch (Exception e)
         {
@@ -54,12 +71,14 @@ public class ReviewRunner(
             review.Status = ReviewStatus.Failed;
         }
 
-        if (review.Status != ReviewStatus.Failed) review.Error = null;
+        if (review.Status is not (ReviewStatus.Failed or ReviewStatus.Skipped)) review.Error = null;
         review.Checkpoint = null;
         review.CompletedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(CancellationToken.None);
         if (review.Status == ReviewStatus.Failed) await ReportFailureAsync(review, ct);
     }
+
+    private class BudgetUsedUpException : Exception;
 
     private static bool IsTransient(Exception e) =>
         e is AiException { Transient: true } or GitHubException { Transient: true } or HttpRequestException or OperationCanceledException;
@@ -113,11 +132,13 @@ public class ReviewRunner(
             await db.Findings.Where(f => f.ReviewId == review.Id).ExecuteDeleteAsync(ct);
         }
 
+        if (await budget.IsUsedUpAsync(ct)) throw new BudgetUsedUpException();
         var prompt = await PromptAsync(review, ct);
         var (client, model, effort) = await ModelAsync(review, ct);
         await db.SaveChangesAsync(ct);
 
-        var (batches, skipped) = await CollectAsync(repo, pull, ct);
+        var changed = await ChangedSinceLastReviewAsync(review, ct);
+        var (batches, skipped, unchanged) = await CollectAsync(repo, pull, changed, ct);
 
         var previous = review.DryRun ? [] : await db.Findings.AsNoTracking()
             .Where(f => f.Review.RepositoryId == repo.Id && f.Review.PrNumber == review.PrNumber && !f.Review.DryRun
@@ -129,12 +150,25 @@ public class ReviewRunner(
         var checkpoint = review.Checkpoint is null ? [] : JsonSerializer.Deserialize<Dictionary<string, string>>(review.Checkpoint)!;
         double? cost = review.InputTokens > 0 ? review.CostUsd : 0;
         AiException? failure = null;
+        var usedUp = false;
         for (var i = 0; i < batches.Count; i++)
         {
+            // No point in paying for the rest once a newer commit has its own review waiting.
+            if (i > 0 && await IsReplacedAsync(review, ct))
+            {
+                review.Status = ReviewStatus.Superseded;
+                return;
+            }
             var request = new AiRequest(model, ReviewPrompt.BuildSystem(prompt),
-                ReviewPrompt.BuildUser(pull, repo.FullName, batches[i], previous, i + 1, batches.Count), ReviewPrompt.Schema, effort);
+                ReviewPrompt.BuildUser(pull, repo.FullName, batches[i], previous, i + 1, batches.Count, review.SinceSha, unchanged), ReviewPrompt.Schema, effort);
             try
             {
+                usedUp = usedUp || (i > 0 && await budget.IsUsedUpAsync(ct));
+                if (usedUp && !IsSaved(request))
+                {
+                    skipped.AddRange(batches[i].Select(f => new SkippedFile(SkipReason.Budget, f.Diff.Path)));
+                    continue;
+                }
                 if (failure is { Transient: true }) throw failure; // The provider is down, so the rest would fail too.
                 results.Add(await AskAsync(request));
                 review.FilesReviewed += batches[i].Count;
@@ -150,11 +184,13 @@ public class ReviewRunner(
         review.SkippedFiles = SkippedFile.Serialize(skipped);
         // Part of a review is worth posting, as long as it says what is missing.
         if (results.Count == 0 && failure is not null) throw failure;
+        if (results.Count == 0 && usedUp) throw new BudgetUsedUpException();
 
         // Without a reply there is nothing to base a risk on, and "low" would read as an approval.
         review.Risk = results.Count == 0 ? null : results.Max(r => r.Risk);
         review.Summary = results.Count == 0
-            ? skipped.Any(f => f.Missed) ? "None of the changed files could be reviewed." : "There is nothing to review here. Every changed file is ignored or binary."
+            ? review.SinceSha is not null && skipped.All(f => !f.Missed) ? "No reviewable files changed since the last review."
+            : skipped.Any(f => f.Missed) ? "None of the changed files could be reviewed." : "There is nothing to review here. Every changed file is ignored or binary."
             : string.Join("\n\n", results.Select(r => r.Summary.Trim()));
 
         var files = batches.SelectMany(b => b).ToDictionary(f => f.Diff.Path, f => f.Diff);
@@ -177,25 +213,28 @@ public class ReviewRunner(
 
         if (!review.DryRun)
         {
-            var replaced = await db.Reviews.AnyAsync(r => r.RepositoryId == repo.Id && r.PrNumber == review.PrNumber && !r.DryRun
-                && r.Id > review.Id && r.Status != ReviewStatus.Failed, ct);
-            if (replaced)
+            if (await IsReplacedAsync(review, ct))
             {
                 review.Status = ReviewStatus.Superseded;
                 return;
             }
 
             // Staying quiet when a push adds nothing new keeps busy pull requests readable.
-            var quiet = review.Findings.Count == 0 && review.Trigger == ReviewTrigger.Push
+            var quiet = review.Findings.Count == 0 && skipped.All(f => !f.Missed) && review.Trigger == ReviewTrigger.Push
                 && await db.Reviews.AnyAsync(r => r.RepositoryId == repo.Id && r.PrNumber == review.PrNumber && r.GitHubReviewId != null, ct);
             if (!quiet)
                 await PostAsync(review, repo, files, eligible.Count - review.Findings.Count, ct);
         }
         review.Status = ReviewStatus.Completed;
 
+        static string Key(AiRequest request) => Convert.ToHexString(SHA256.HashData(
+            Encoding.UTF8.GetBytes($"{request.Model}\0{request.Effort}\0{request.System}\0{request.User}")));
+
+        bool IsSaved(AiRequest request) => checkpoint.ContainsKey(Key(request));
+
         async Task<ModelReview> AskAsync(AiRequest request)
         {
-            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{request.Model}\0{request.Effort}\0{request.System}\0{request.User}")));
+            var key = Key(request);
             if (checkpoint.TryGetValue(key, out var saved)) return ReviewPrompt.Parse(saved);
 
             for (var attempt = 1; ; attempt++)
@@ -231,6 +270,29 @@ public class ReviewRunner(
         }
     }
 
+    /// <summary>True when a newer review of the same pull request makes this one pointless.</summary>
+    private async Task<bool> IsReplacedAsync(Review review, CancellationToken ct) =>
+        !review.DryRun && await db.Reviews.AnyAsync(r => r.RepositoryId == review.RepositoryId && r.PrNumber == review.PrNumber && !r.DryRun && r.Id > review.Id
+            && (r.Status == ReviewStatus.Queued || r.Status == ReviewStatus.Running || r.Status == ReviewStatus.Completed), ct);
+
+    /// <summary>
+    /// After a push, finds the files that need another look: the ones that changed since the last finished review and the
+    /// ones it did not get to. Null means everything, which is also what someone asking for a review gets.
+    /// </summary>
+    private async Task<HashSet<string>?> ChangedSinceLastReviewAsync(Review review, CancellationToken ct)
+    {
+        review.SinceSha = null;
+        if (review.Trigger != ReviewTrigger.Push || review.DryRun) return null;
+        var last = await db.Reviews.Where(r => r.RepositoryId == review.RepositoryId && r.PrNumber == review.PrNumber && !r.DryRun
+                && r.Id < review.Id && r.Status == ReviewStatus.Completed)
+            .OrderByDescending(r => r.Id).Select(r => new { r.HeadSha, r.SkippedFiles }).FirstOrDefaultAsync(ct);
+        if (last is null || await github.ListChangedSinceAsync(review.Repository, last.HeadSha, review.HeadSha, ct) is not { } changed) return null;
+
+        review.SinceSha = last.HeadSha;
+        changed.UnionWith(SkippedFile.Parse(last.SkippedFiles).Where(f => f.Pending).Select(f => f.Path));
+        return changed;
+    }
+
     private async Task<string> PromptAsync(Review review, CancellationToken ct)
     {
         var id = review.PromptId ?? review.Repository.PromptId;
@@ -252,15 +314,18 @@ public class ReviewRunner(
     }
 
     /// <summary>Gathers the files to review and packs them into as few model calls as fit.</summary>
-    private async Task<(List<List<ReviewFile>> Batches, List<SkippedFile> Skipped)> CollectAsync(Repository repo, GhPull pull, CancellationToken ct)
+    private async Task<(List<List<ReviewFile>> Batches, List<SkippedFile> Skipped, List<string> Unchanged)> CollectAsync(
+        Repository repo, GhPull pull, HashSet<string>? changed, CancellationToken ct)
     {
         var ignore = new IgnoreFilter(repo.IgnorePaths);
         var batches = new List<List<ReviewFile>>();
         var skipped = new List<SkippedFile>();
+        var unchanged = new List<string>();
         var room = 0;
 
         foreach (var file in await github.ListFilesAsync(repo, pull.Number, ct))
         {
+            if (changed?.Contains(file.Filename) == false) { unchanged.Add(file.Filename); continue; }
             if (ignore.IsIgnored(file.Filename)) { Skip(SkipReason.Ignored); continue; }
             // GitHub leaves out the patch for binary files and very large diffs. Only the second kind counts lines.
             if (file.Patch is null) { Skip(file.Additions + file.Deletions > 0 ? SkipReason.TooLarge : SkipReason.NoText); continue; }
@@ -289,7 +354,7 @@ public class ReviewRunner(
 
             void Skip(SkipReason reason) => skipped.Add(new SkippedFile(reason, file.Filename));
         }
-        return (batches, skipped);
+        return (batches, skipped, unchanged);
     }
 
     private async Task PostAsync(Review review, Repository repo, Dictionary<string, DiffFile> files, int omitted, CancellationToken ct)

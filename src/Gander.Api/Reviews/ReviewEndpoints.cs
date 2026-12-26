@@ -20,7 +20,8 @@ public record ReviewDetail(
     int? PromptId, string? PromptName, int? PromptVersion, ProviderKind? ProviderKind, long InputTokens, long OutputTokens,
     int Attempts, DateTime? NextAttemptAt, List<FindingDto> Findings, List<ReviewListItem> OtherReviews);
 
-public record SettingsDto(string? PublicUrl, bool PollingEnabled, int PollIntervalMinutes);
+/// <param name="SpentThisMonthUsd">Ignored when saving.</param>
+public record SettingsDto(string? PublicUrl, bool PollingEnabled, int PollIntervalMinutes, double? MonthlyBudgetUsd, double? SpentThisMonthUsd);
 
 public static class ReviewEndpoints
 {
@@ -65,12 +66,13 @@ public static class ReviewEndpoints
                 samePull.Where(x => x.Id != id).ToList());
         });
 
-        api.MapPost("/reviews", async (StartReviewRequest req, GanderDb db, GitHubClient github, ReviewQueue queue, CancellationToken ct) =>
+        api.MapPost("/reviews", async (StartReviewRequest req, GanderDb db, GitHubClient github, ReviewQueue queue, SpendBudget budget, CancellationToken ct) =>
         {
             var repo = await db.Repositories.Include(r => r.Installation).SingleOrDefaultAsync(r => r.Id == req.RepositoryId, ct)
                 ?? throw UserFacingException.NotFound("Repository");
             if (req.PromptId is { } p && !await db.Prompts.AnyAsync(x => x.Id == p, ct)) throw UserFacingException.NotFound("Prompt");
             if (!await db.Providers.AnyAsync(ct)) throw new UserFacingException("Add an AI provider before running reviews.");
+            if (await budget.IsUsedUpAsync(ct)) throw new UserFacingException(SpendBudget.UsedUp);
 
             GhPull pull;
             try { pull = await github.GetPullAsync(repo, req.PrNumber, ct); }
@@ -84,18 +86,29 @@ public static class ReviewEndpoints
             return new { review.Id };
         });
 
-        api.MapGet("/settings", async (GanderDb db) =>
+        api.MapPost("/reviews/{id:int}/cancel", async (int id, GanderDb db, RunningReviews running) =>
+        {
+            var waiting = await db.Reviews.Where(r => r.Id == id && r.Status == ReviewStatus.Queued).ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.Status, ReviewStatus.Cancelled).SetProperty(r => r.CompletedAt, DateTime.UtcNow)
+                .SetProperty(r => r.NextAttemptAt, (DateTime?)null).SetProperty(r => r.Checkpoint, (string?)null));
+            if (waiting == 0 && !running.Cancel(id)) throw new UserFacingException("This review is not running.", 409);
+            return Results.NoContent();
+        });
+
+        api.MapGet("/settings", async (GanderDb db, SpendBudget budget, CancellationToken ct) =>
         {
             var s = await db.Settings.AsNoTracking().SingleAsync();
-            return new SettingsDto(s.PublicUrl, s.PollingEnabled, s.PollIntervalMinutes);
+            return new SettingsDto(s.PublicUrl, s.PollingEnabled, s.PollIntervalMinutes, s.MonthlyBudgetUsd, await budget.SpentAsync(ct));
         });
 
         // The public URL is fixed when the GitHub App is created, so it is not editable here.
         api.MapPut("/settings", async (SettingsDto req, GanderDb db) =>
         {
             if (req.PollIntervalMinutes is < 1 or > 1440) throw new UserFacingException("Check every 1 to 1440 minutes.");
-            await db.Settings.ExecuteUpdateAsync(s => s.SetProperty(x => x.PollingEnabled, req.PollingEnabled)
-                .SetProperty(x => x.PollIntervalMinutes, req.PollIntervalMinutes));
+            if (req.MonthlyBudgetUsd is <= 0) throw new UserFacingException("The monthly budget must be more than zero. Leave it empty for no limit.");
+            var settings = await db.Settings.SingleAsync();
+            (settings.PollingEnabled, settings.PollIntervalMinutes, settings.MonthlyBudgetUsd) = (req.PollingEnabled, req.PollIntervalMinutes, req.MonthlyBudgetUsd);
+            await db.SaveChangesAsync();
             return Results.NoContent();
         });
     }

@@ -38,6 +38,8 @@ services.AddHttpClient<GitHubClient>();
 services.AddScoped<GitHubConnection>();
 services.AddSingleton<IAiClientFactory, AiClientFactory>();
 services.AddSingleton<ReviewSignal>();
+services.AddSingleton<RunningReviews>();
+services.AddScoped<SpendBudget>();
 services.AddScoped<ReviewQueue>();
 services.AddScoped<ReviewRunner>();
 services.AddHostedService<ReviewWorker>();

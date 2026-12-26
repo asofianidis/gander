@@ -197,6 +197,9 @@ namespace Gander.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<double?>("MonthlyBudgetUsd")
+                        .HasColumnType("REAL");
+
                     b.Property<int>("PollIntervalMinutes")
                         .HasColumnType("INTEGER");
 
@@ -459,6 +462,9 @@ namespace Gander.Api.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Risk")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SinceSha")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("SkippedFiles")

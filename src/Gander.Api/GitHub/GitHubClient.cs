@@ -65,6 +65,21 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
     public async Task<List<GhFile>> ListFilesAsync(Repository repo, int number, CancellationToken ct) =>
         await PageAsync<List<GhFile>, GhFile>($"repos/{repo.FullName}/pulls/{number}/files", await TokenAsync(repo, ct), x => x, ct);
 
+    /// <summary>Lists the files changed between two commits, or null if the second does not simply build on the first.</summary>
+    public async Task<HashSet<string>?> ListChangedSinceAsync(Repository repo, string from, string to, CancellationToken ct)
+    {
+        const int limit = 300; // GitHub lists no more than this and does not say when it cut the list short.
+        try
+        {
+            var comparison = await SendAsync<GhComparison>(HttpMethod.Get, $"repos/{repo.FullName}/compare/{from}...{to}", null, await TokenAsync(repo, ct), ct);
+            return comparison is { Status: "ahead", Files: { Count: < limit } files } ? files.Select(f => f.Filename).ToHashSet() : null;
+        }
+        catch (GitHubException e) when (e.Status == HttpStatusCode.NotFound)
+        {
+            return null; // A force push can leave the old commit unreachable.
+        }
+    }
+
     /// <summary>Returns a file's text at a commit, or null if it cannot be read as a file.</summary>
     public async Task<string?> GetFileAsync(Repository repo, string path, string sha, CancellationToken ct)
     {

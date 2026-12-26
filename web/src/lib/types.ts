@@ -3,10 +3,10 @@ export type ProviderKind = 'anthropic' | 'openAI' | 'bedrock'
 export const severities = ['critical', 'major', 'minor', 'nit'] as const
 export type Severity = (typeof severities)[number]
 export type Risk = 'low' | 'medium' | 'high'
-export type ReviewStatus = 'queued' | 'running' | 'completed' | 'failed' | 'superseded'
+export type ReviewStatus = 'queued' | 'running' | 'completed' | 'failed' | 'superseded' | 'cancelled' | 'skipped'
 export type ReviewTrigger = 'opened' | 'push' | 'command' | 'manual'
 
-export type SkipReason = 'ignored' | 'noText' | 'tooLarge' | 'overLimit' | 'failed'
+export type SkipReason = 'ignored' | 'noText' | 'tooLarge' | 'overLimit' | 'failed' | 'budget'
 
 export interface User {
   id: number
@@ -186,6 +186,8 @@ export interface Settings {
   publicUrl: string | null
   pollingEnabled: boolean
   pollIntervalMinutes: number
+  monthlyBudgetUsd: number | null
+  spentThisMonthUsd: number
 }
 
 export interface Totals {

@@ -47,7 +47,7 @@ public static partial class ReviewComment
                 text.Append($"\n**{f.Severity} · {f.Category}: {Clean(f.Title)}** (`{f.Path}{(f.Line is { } l ? $":{l}" : "")}`)\n\n{Clean(f.Body)}\n");
         }
 
-        var notes = new List<string> { $"Reviewed {Count(review.FilesReviewed, "file")} at {ShortSha(review)} with {review.Model}." };
+        var notes = new List<string> { $"Reviewed {Count(review.FilesReviewed, "file")}{(review.SinceSha is null ? "" : $" changed since {Short(review.SinceSha)}")} at {ShortSha(review)} with {review.Model}." };
         var ignored = review.FilesSkipped - missed.Count;
         if (ignored > 0) notes.Add($"{Count(ignored, "file")} skipped (ignored or binary).");
         if (omitted > 0) notes.Add($"{Count(omitted, "less severe finding")} left out.");
@@ -65,7 +65,9 @@ public static partial class ReviewComment
         _ => m.Value,
     });
 
-    public static string ShortSha(Review review) => review.HeadSha[..Math.Min(7, review.HeadSha.Length)];
+    public static string ShortSha(Review review) => Short(review.HeadSha);
+
+    private static string Short(string sha) => sha[..Math.Min(7, sha.Length)];
 
     private static string Count(int n, string noun) => $"{n} {noun}{(n == 1 ? "" : "s")}";
 

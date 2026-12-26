@@ -11,6 +11,8 @@ public enum SkipReason
     OverLimit,
     /// <summary>The model could not review the part this file was in.</summary>
     Failed,
+    /// <summary>The monthly budget ran out partway through.</summary>
+    Budget,
 }
 
 public record SkippedFile(SkipReason Reason, string Path)
@@ -18,11 +20,15 @@ public record SkippedFile(SkipReason Reason, string Path)
     /// <summary>True when somebody would expect this file to have been reviewed.</summary>
     public bool Missed => Reason is not (SkipReason.Ignored or SkipReason.NoText);
 
+    /// <summary>True when the next review should pick this file up even if it has not changed.</summary>
+    public bool Pending => Reason is SkipReason.OverLimit or SkipReason.Failed or SkipReason.Budget;
+
     public string Explanation => Reason switch
     {
         SkipReason.TooLarge => "too large",
         SkipReason.OverLimit => "over the size limit for one review",
         SkipReason.Failed => "the model did not answer",
+        SkipReason.Budget => "the monthly budget ran out",
         SkipReason.NoText => "no text changes",
         _ => "ignored",
     };

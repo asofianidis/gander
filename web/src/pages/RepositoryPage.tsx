@@ -58,7 +58,7 @@ function SettingsForm({ repo }: { repo: Repository }) {
         <Card title="When to review">
           <div className="space-y-4">
             <Toggle label="Review new pull requests" checked={form.enabled} onChange={(v) => set('enabled', v)} disabled={!isAdmin} />
-            <Toggle label="Review again on new commits" hint="Problems already reported are not repeated." checked={form.reviewOnPush} onChange={(v) => set('reviewOnPush', v)} disabled={!isAdmin} />
+            <Toggle label="Review again on new commits" hint="Only files that changed since the last review are sent, and problems already reported are not repeated." checked={form.reviewOnPush} onChange={(v) => set('reviewOnPush', v)} disabled={!isAdmin} />
             <Toggle label="Include drafts" checked={form.reviewDrafts} onChange={(v) => set('reviewDrafts', v)} disabled={!isAdmin} />
             <Toggle label="Include bots" hint="Such as Dependabot and Renovate." checked={form.reviewBots} onChange={(v) => set('reviewBots', v)} disabled={!isAdmin} />
             <Toggle

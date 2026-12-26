@@ -5,6 +5,7 @@ import { useLocation } from 'react-router'
 import { useSession } from '../components/session'
 import { Badge, Button, Card, ErrorNote, Field, Input, Loaded, PageHeader, Select, Toggle } from '../components/ui'
 import { api, queries } from '../lib/api'
+import { formatCost } from '../lib/format'
 import type { ModelPrice, Settings } from '../lib/types'
 
 export function SettingsPage() {
@@ -16,6 +17,7 @@ export function SettingsPage() {
       <div className="max-w-3xl space-y-5">
         <Team />
         <Loaded query={settings}>{(s) => <Polling settings={s} />}</Loaded>
+        <Loaded query={settings}>{(s) => <Budget settings={s} />}</Loaded>
         <Loaded query={prices}>{(p) => <Prices prices={p} />}</Loaded>
         <Password />
       </div>
@@ -79,7 +81,7 @@ function Polling({ settings }: { settings: Settings }) {
   const { isAdmin } = useSession()
   const client = useQueryClient()
   const [form, setForm] = useState(settings)
-  const save = useMutation({ mutationFn: () => api.put('/settings', form), onSuccess: () => client.invalidateQueries({ queryKey: ['settings'] }) })
+  const save = useMutation({ mutationFn: () => api.put('/settings', { ...settings, pollingEnabled: form.pollingEnabled, pollIntervalMinutes: form.pollIntervalMinutes }), onSuccess: () => client.invalidateQueries({ queryKey: ['settings'] }) })
   const set = (patch: Partial<Settings>) => {
     save.reset()
     setForm({ ...form, ...patch })
@@ -93,6 +95,27 @@ function Polling({ settings }: { settings: Settings }) {
             <Input type="number" min={1} max={1440} required disabled={!isAdmin} className="!w-28" value={form.pollIntervalMinutes} onChange={(e) => set({ pollIntervalMinutes: e.target.valueAsNumber })} />
           </Field>
         )}
+        <ErrorNote error={save.error} />
+        {isAdmin && <Button type="submit" pending={save.isPending}>{save.isSuccess ? 'Saved' : 'Save'}</Button>}
+      </form>
+    </Card>
+  )
+}
+
+function Budget({ settings }: { settings: Settings }) {
+  const { isAdmin } = useSession()
+  const client = useQueryClient()
+  const [limit, setLimit] = useState(settings.monthlyBudgetUsd?.toString() ?? '')
+  const save = useMutation({
+    mutationFn: () => api.put('/settings', { ...settings, monthlyBudgetUsd: limit === '' ? null : Number(limit) }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['settings'] }),
+  })
+  return (
+    <Card title="Monthly budget" description={`Reviews stop when estimated spend reaches this amount, and start again on the first of the month (UTC). Spent so far this month: ${formatCost(settings.spentThisMonthUsd)}.`}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+        <Field label="Limit in US dollars" hint="Leave empty for no limit. Models without a price below do not count towards it, and reviews already waiting for a reply can go slightly over.">
+          <Input type="number" min={0.01} step="any" disabled={!isAdmin} className="!w-28" value={limit} onChange={(e) => { save.reset(); setLimit(e.target.value) }} />
+        </Field>
         <ErrorNote error={save.error} />
         {isAdmin && <Button type="submit" pending={save.isPending}>{save.isSuccess ? 'Saved' : 'Save'}</Button>}
       </form>
