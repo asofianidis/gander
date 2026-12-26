@@ -49,8 +49,9 @@ public class PullRequestPoller(IServiceScopeFactory scopes, ILogger<PullRequestP
                         await queue.EnqueueAutomaticAsync(repo, pull, ct);
                 }
             }
-            catch (Exception e) when (e is GitHubException or HttpRequestException)
+            catch (Exception e) when (!ct.IsCancellationRequested)
             {
+                // One bad repository must not stop the others from being checked.
                 log.LogWarning(e, "Could not poll {Repository}", repo.FullName);
             }
         }

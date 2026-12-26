@@ -33,3 +33,11 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run check
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build
+      - run: curl --retry 20 --retry-delay 1 --retry-all-errors -fsS http://localhost:8080/healthz
+      - run: curl -fsS http://localhost:8080/ | grep -q '<title>Gander</title>'

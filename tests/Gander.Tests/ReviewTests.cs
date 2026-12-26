@@ -232,6 +232,18 @@ public class ReviewTests
     }
 
     [Fact]
+    public async Task Pull_requests_from_deleted_accounts_are_reviewed()
+    {
+        await using var app = new GanderFactory();
+        await app.CreateReadyAsync();
+        AddPull(app);
+        app.GitHub.Pulls[1] = app.GitHub.Pulls[1] with { User = null };
+        await SendAsync(app);
+        var review = Assert.Single(await app.DrainAsync());
+        Assert.Equal((ReviewStatus.Completed, "ghost"), (review.Status, review.PrAuthor));
+    }
+
+    [Fact]
     public async Task Editing_a_prompt_keeps_the_version_history()
     {
         await using var app = new GanderFactory();
