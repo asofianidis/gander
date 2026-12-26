@@ -1,0 +1,104 @@
+@import 'tailwindcss';
+
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --sunken: #f3f3f3;
+  --ink: #191919;
+  --muted: #666666;
+  --line: #e7e7e7;
+  --line-strong: #c2c2c2;
+  --brand: #f47230;
+  --link: #2370cd;
+  --good: #006c10;
+  --bad: #b92526;
+  --bad-wash: #fdf0f0;
+  --series: #257de0;
+  /* One hue, because severity is ordered. Validated for contrast and step size on each surface. */
+  --sev-critical: #7a1516;
+  --sev-major: #b5302f;
+  --sev-minor: #d9635c;
+  --sev-nit: #eb9a90;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --sunken: #232323;
+    --ink: #efefef;
+    --muted: #9c9c9c;
+    --line: #303030;
+    --line-strong: #474747;
+    --link: #6aabf1;
+    --good: #53c556;
+    --bad: #f08585;
+    --bad-wash: #2c1717;
+    --series: #338ced;
+    --sev-critical: #ffb9b1;
+    --sev-major: #e27a73;
+    --sev-minor: #b24c48;
+    --sev-nit: #7d3431;
+  }
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-brand: var(--brand);
+  --color-link: var(--link);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --color-bad-wash: var(--bad-wash);
+  --color-series: var(--series);
+  --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-page text-ink text-sm antialiased;
+  }
+  button:not(:disabled),
+  select,
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .markdown {
+    @apply leading-relaxed break-words;
+  }
+  .markdown > * + * {
+    @apply mt-3;
+  }
+  .markdown ul {
+    @apply list-disc pl-5;
+  }
+  .markdown ol {
+    @apply list-decimal pl-5;
+  }
+  .markdown code {
+    @apply rounded bg-sunken px-1 py-0.5 font-mono text-[0.9em];
+  }
+  .markdown pre {
+    @apply overflow-x-auto rounded-md bg-sunken p-3;
+  }
+  .markdown pre code {
+    @apply bg-transparent p-0;
+  }
+  .markdown a {
+    @apply text-link underline;
+  }
+}

@@ -53,6 +53,12 @@ public class AnalyticsTests
         Assert.Equal(1, Assert.Single(report.Models).FindingsPerReview);
         Assert.Equal("General review", Assert.Single(report.Prompts).Name);
 
+        Assert.Equal(1, report.Models[0].CostUsd);
+
+        await app.WithDbAsync(db => db.Reviews.ExecuteUpdateAsync(x => x.SetProperty(r => r.CostUsd, (double?)null)));
+        report = (await admin.GetFromJsonAsync<AnalyticsReport>("/api/analytics?days=7", GanderFactory.Json))!;
+        Assert.Null(report.Models[0].CostUsd); // Unknown, not free.
+
         var other = (await admin.GetFromJsonAsync<AnalyticsReport>("/api/analytics?repositoryId=99", GanderFactory.Json))!;
         Assert.Equal(0, other.Current.Reviews);
         Assert.Null(other.Current.AverageSeconds);

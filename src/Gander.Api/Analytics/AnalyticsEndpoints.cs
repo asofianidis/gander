@@ -9,8 +9,8 @@ public record Totals(
 public record DayPoint(DateOnly Date, int Reviews, int Critical, int Major, int Minor, int Nit, double CostUsd);
 public record CategoryCount(FindingCategory Category, int Count);
 public record RiskCounts(int Low, int Medium, int High);
-public record RepositoryStats(int Id, string Name, int Reviews, int PullRequests, int Findings, double CostUsd);
-public record ModelStats(string Model, int Reviews, double FindingsPerReview, double? AverageSeconds, double CostUsd, int ThumbsUp, int ThumbsDown);
+public record RepositoryStats(int Id, string Name, int Reviews, int PullRequests, int Findings, double? CostUsd);
+public record ModelStats(string Model, int Reviews, double FindingsPerReview, double? AverageSeconds, double? CostUsd, int ThumbsUp, int ThumbsDown);
 public record PromptStats(int? PromptId, string Name, int? Version, int Reviews, double FindingsPerReview, int ThumbsUp, int ThumbsDown);
 public record AnalyticsReport(
     Totals Current, Totals Previous, List<DayPoint> Daily, List<CategoryCount> Categories, RiskCounts Risk,
@@ -51,10 +51,10 @@ public static class AnalyticsEndpoints
                     .OrderByDescending(c => c.Count).ToList(),
                 new RiskCounts(done.Count(r => r.Risk == RiskLevel.Low), done.Count(r => r.Risk == RiskLevel.Medium), done.Count(r => r.Risk == RiskLevel.High)),
                 done.GroupBy(r => (r.RepositoryId, r.Repository)).Select(g => new RepositoryStats(g.Key.RepositoryId, g.Key.Repository, g.Count(),
-                    g.Select(r => r.PrNumber).Distinct().Count(), g.Sum(r => findings[r.Id].Count()), g.Sum(r => r.CostUsd ?? 0)))
+                    g.Select(r => r.PrNumber).Distinct().Count(), g.Sum(r => findings[r.Id].Count()), Cost(g)))
                     .OrderByDescending(r => r.Reviews).ToList(),
                 done.Where(r => r.Model != null).GroupBy(r => r.Model!).Select(g => new ModelStats(g.Key, g.Count(), PerReview(g), AverageSeconds(g),
-                    g.Sum(r => r.CostUsd ?? 0), Up(g), Down(g))).OrderByDescending(m => m.Reviews).ToList(),
+                    Cost(g), Up(g), Down(g))).OrderByDescending(m => m.Reviews).ToList(),
                 done.GroupBy(r => (r.PromptId, r.PromptName, r.PromptVersion)).Select(g => new PromptStats(g.Key.PromptId,
                     g.Key.PromptName ?? "Deleted prompt", g.Key.PromptId is null ? null : g.Key.PromptVersion, g.Count(), PerReview(g), Up(g), Down(g)))
                     .OrderByDescending(p => p.Reviews).ToList());
@@ -75,6 +75,9 @@ public static class AnalyticsEndpoints
             rows.Sum(r => r.CostUsd ?? 0), rows.Count(r => r.InputTokens > 0 && r.CostUsd is null),
             rows.Sum(r => r.InputTokens), rows.Sum(r => r.OutputTokens), found.Sum(f => f.ThumbsUp), found.Sum(f => f.ThumbsDown));
     }
+
+    /// <summary>Null when nothing in the group has a known cost, which is not the same as free.</summary>
+    private static double? Cost(IEnumerable<Row> rows) => rows.Aggregate((double?)null, (sum, r) => r.CostUsd is { } cost ? (sum ?? 0) + cost : sum);
 
     private static double? AverageSeconds(IEnumerable<Row> rows) => rows.Average(r => (r.CompletedAt - r.StartedAt)?.TotalSeconds);
 
