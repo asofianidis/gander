@@ -15,6 +15,7 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
     public DbSet<AiProvider> Providers => Set<AiProvider>();
     public DbSet<ModelPrice> ModelPrices => Set<ModelPrice>();
     public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<PullState> PullStates => Set<PullState>();
     public DbSet<Comparison> Comparisons => Set<Comparison>();
     public DbSet<Finding> Findings => Set<Finding>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -66,6 +67,8 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
             e.HasOne(r => r.Prompt).WithMany().OnDelete(DeleteBehavior.SetNull);
             e.HasOne(r => r.Provider).WithMany().OnDelete(DeleteBehavior.SetNull);
         });
+
+        model.Entity<PullState>().HasIndex(p => new { p.RepositoryId, p.PrNumber }).IsUnique();
 
         // GitHub can deliver the same comment twice.
         model.Entity<ThreadReply>().HasIndex(r => r.GitHubCommentId).IsUnique();

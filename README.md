@@ -75,7 +75,16 @@ Behind a reverse proxy, set `BEHIND_PROXY=true` so sign-in limits and secure coo
 
 ## Using it
 
-Comment `/gander review` on a pull request to ask for a review. This works for anyone with access to the repository, and needs a public address.
+Comment on a pull request to tell Gander what to do. This works for anyone with access to the repository, and needs a public address.
+
+| Comment | What it does |
+| --- | --- |
+| `/gander review` | Reviews the pull request now |
+| `/gander pause` | Stops reviews of new commits on this pull request. One that already started still finishes |
+| `/gander resume` | Starts them again, and reviews what was missed |
+| `/gander help` | Lists the commands |
+
+If a repository's settings make the check fail for serious findings, it also fails for commits that were not reviewed because of a pause. Pausing is not a way around the review.
 
 **Reply to a finding** to ask about it or to disagree. Gander looks at the code again and answers, and withdraws the finding if you are right. It stays out of threads where several people are talking, unless a reply starts with `/gander`. Reply `/gander dismiss` to dismiss a finding without discussion. This works for collaborators, needs a public address, and counts towards spend.
 
