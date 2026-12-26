@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Gander.Api.Ai;
+using Gander.Api.Analytics;
 using Gander.Api.Auth;
 using Gander.Api.Data;
 using Gander.Api.GitHub;
@@ -40,6 +41,7 @@ services.AddSingleton<ReviewSignal>();
 services.AddScoped<ReviewQueue>();
 services.AddScoped<ReviewRunner>();
 services.AddHostedService<ReviewWorker>();
+services.AddHostedService<FeedbackSync>();
 services.AddSingleton<PullRequestPoller>();
 services.AddHostedService(sp => sp.GetRequiredService<PullRequestPoller>());
 
@@ -98,6 +100,7 @@ api.MapRepositories();
 api.MapProviders();
 api.MapPrompts();
 api.MapReviews();
+api.MapAnalytics();
 
 app.Map("/api/{**path}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
