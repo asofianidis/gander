@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ReactNode, SubmitEvent } from 'react'
+import { useSearchParams } from 'react-router'
 import { Logo } from '../components/Logo'
 import { Button, ErrorNote, Field, Input } from '../components/ui'
 import { api } from '../lib/api'
@@ -28,16 +29,22 @@ function AuthLayout({ title, intro, children }: { title: string; intro?: string;
   )
 }
 
-export function LoginPage() {
+export function LoginPage({ singleSignOn }: { singleSignOn: string | null }) {
+  const [params] = useSearchParams()
   const { mutation, onSubmit } = useAuthForm('/auth/login')
   return (
     <AuthLayout title="Sign in">
       <form onSubmit={onSubmit} className="space-y-4">
         <Field label="Email"><Input name="email" type="email" autoComplete="username" required autoFocus /></Field>
         <Field label="Password"><Input name="password" type="password" autoComplete="current-password" required /></Field>
-        <ErrorNote error={mutation.error} />
+        <ErrorNote error={mutation.error ?? params.get('error')} />
         <Button type="submit" variant="primary" pending={mutation.isPending} className="w-full">Sign in</Button>
       </form>
+      {singleSignOn && (
+        <a href="/api/auth/oidc" className="mt-4 flex h-9 items-center justify-center rounded-md border border-line-strong bg-surface font-medium hover:bg-sunken">
+          Continue with {singleSignOn}
+        </a>
+      )}
     </AuthLayout>
   )
 }

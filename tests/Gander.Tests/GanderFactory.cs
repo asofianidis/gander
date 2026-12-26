@@ -24,6 +24,8 @@ public class GanderFactory : WebApplicationFactory<Program>
 
     private readonly string _dir = Directory.CreateTempSubdirectory("gander-tests").FullName;
     public string? SetupToken { get; init; }
+    public Dictionary<string, string> Settings { get; init; } = [];
+    public Action<IServiceCollection>? Overrides { get; init; }
     public FakeGitHub GitHub { get; } = new();
     public FakeAi Ai { get; } = new();
 
@@ -32,8 +34,10 @@ public class GanderFactory : WebApplicationFactory<Program>
         builder.UseSetting("DataDir", _dir);
         builder.UseSetting("RetryDelaySeconds", "0");
         if (SetupToken is not null) builder.UseSetting("SetupToken", SetupToken);
+        foreach (var (key, value) in Settings) builder.UseSetting(key, value);
         builder.ConfigureServices(services =>
         {
+            Overrides?.Invoke(services);
             services.AddHttpClient<GitHubClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeGitHub.Handler(GitHub));
             services.AddSingleton<IAiClientFactory>(Ai);
         });

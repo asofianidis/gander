@@ -44,6 +44,7 @@ public static class AuthEndpoints
             {
                 needsSetup = !await db.Users.AnyAsync(),
                 setupTokenRequired = !string.IsNullOrEmpty(config["SetupToken"]),
+                singleSignOn = SingleSignOn.Name(config),
                 user = user is null ? null : UserDto.From(user),
             };
         });
@@ -83,6 +84,10 @@ public static class AuthEndpoints
             await SignInAsync(http, user);
             return UserDto.From(user);
         }).RequireRateLimiting("auth");
+
+        auth.MapGet("/oidc", (IConfiguration config) => SingleSignOn.Name(config) is null
+            ? Results.NotFound()
+            : Results.Challenge(new AuthenticationProperties { RedirectUri = "/" }, [SingleSignOn.Scheme])).RequireRateLimiting("auth");
 
         auth.MapPost("/logout", async (HttpContext http) =>
         {
@@ -156,7 +161,7 @@ public static class AuthEndpoints
         return password;
     }
 
-    private static void SetPassword(User user, string password)
+    public static void SetPassword(User user, string password)
     {
         ValidatePassword(password);
         user.PasswordHash = Hasher.HashPassword(user, password);
@@ -204,13 +209,13 @@ public static class AuthEndpoints
         if (password.Length > 200) throw new UserFacingException("Use a password with at most 200 characters.");
     }
 
-    private static Task SignInAsync(HttpContext http, User user) => http.SignInAsync(
-        new ClaimsPrincipal(new ClaimsIdentity(
-            [
-                new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-                new Claim(ClaimTypes.Role, user.Role.ToString()),
-                new Claim(StampClaim, user.SecurityStamp),
-            ],
-            CookieAuthenticationDefaults.AuthenticationScheme)),
-        new AuthenticationProperties { IsPersistent = true });
+    private static Task SignInAsync(HttpContext http, User user) => http.SignInAsync(CreatePrincipal(user), new AuthenticationProperties { IsPersistent = true });
+
+    public static ClaimsPrincipal CreatePrincipal(User user) => new(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new Claim(ClaimTypes.Role, user.Role.ToString()),
+            new Claim(StampClaim, user.SecurityStamp),
+        ],
+        CookieAuthenticationDefaults.AuthenticationScheme));
 }

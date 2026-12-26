@@ -11,6 +11,10 @@ services:
       GANDER_SETUPTOKEN: ${GANDER_SETUPTOKEN:-}
       # Set to true when running behind a reverse proxy that sets X-Forwarded-For and X-Forwarded-Proto.
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: ${BEHIND_PROXY:-false}
+    # Optional settings, such as single sign-on. See the README.
+    env_file:
+      - path: .env
+        required: false
 
 volumes:
   gander-data:

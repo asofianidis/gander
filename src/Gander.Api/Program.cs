@@ -65,7 +65,7 @@ services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).Ad
     o.Events.OnValidatePrincipal = AuthEndpoints.ValidateSessionAsync;
     o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
     o.Events.OnRedirectToAccessDenied = c => { c.Response.StatusCode = 403; return Task.CompletedTask; };
-});
+}).AddSingleSignOn(builder.Configuration);
 services.AddAuthorization();
 
 services.AddRateLimiter(o =>
