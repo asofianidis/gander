@@ -32,7 +32,7 @@ public class AiClientTests
             _app.Run(async context =>
             {
                 var body = await new StreamReader(context.Request.Body).ReadToEndAsync();
-                Requests.Enqueue((context.Request.Path, body, new HeaderDictionary(context.Request.Headers.ToDictionary())));
+                Requests.Enqueue((context.Request.Path, body, new HeaderDictionary(context.Request.Headers.ToDictionary(StringComparer.OrdinalIgnoreCase))));
                 var reply = respond(context.Request.Path);
                 context.Response.StatusCode = reply.Status;
                 context.Response.ContentType = reply.Type;
@@ -76,7 +76,7 @@ public class AiClientTests
 
         Assert.Equal(new AiReply("""{"ok":true}""", "claude-x", 12, 34), reply);
         var sent = stub.Requests.Last();
-        Assert.Equal("key-1", sent.Headers["x-api-key"]);
+        Assert.Equal("Bearer key-1", sent.Headers["Authorization"]);
         var body = JsonDocument.Parse(sent.Body).RootElement;
         Assert.Equal(8192, body.GetProperty("max_tokens").GetInt64());
         Assert.Equal("high", body.GetProperty("output_config").GetProperty("effort").GetString());
@@ -116,7 +116,7 @@ public class AiClientTests
         Assert.Equal(new AiReply("""{"ok":true}""", "gpt-x-2026", 5, 6), reply);
         var sent = Assert.Single(stub.Requests);
         Assert.Equal("/v1/chat/completions", sent.Path);
-        Assert.Equal("Bearer key-2", sent.Headers.Authorization);
+        Assert.Equal("Bearer key-2", sent.Headers["Authorization"]);
         var body = JsonDocument.Parse(sent.Body).RootElement;
         Assert.Equal("low", body.GetProperty("reasoning_effort").GetString());
         Assert.True(body.GetProperty("response_format").GetProperty("json_schema").GetProperty("strict").GetBoolean());
