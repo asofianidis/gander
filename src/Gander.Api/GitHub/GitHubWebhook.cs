@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Gander.Api.Data;
 using Gander.Api.Infrastructure;
+using Gander.Api.Reviews;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gander.Api.GitHub;
@@ -15,7 +16,7 @@ public static class GitHubWebhook
     public static void MapGitHubWebhook(this IEndpointRouteBuilder app)
     {
         app.MapPost(GitHubEndpoints.WebhookPath, async (HttpRequest request, GanderDb db, SecretProtector secrets,
-            GitHubConnection connection) =>
+            GitHubConnection connection, ReviewQueue queue, GitHubClient github, ILogger<GitHubClient> log) =>
         {
             var gitHubApp = await db.GitHubApps.AsNoTracking().SingleOrDefaultAsync();
             if (gitHubApp?.EncryptedWebhookSecret is null) return Results.NotFound();
@@ -34,10 +35,34 @@ public static class GitHubWebhook
                     // Not tied to the request: GitHub hangs up after 10 seconds and a large sync can take longer.
                     await connection.SyncAsync(CancellationToken.None);
                     break;
+
+                case "pull_request" when payload.Action is ("opened" or "reopened" or "synchronize" or "ready_for_review")
+                                         && payload.PullRequest is not null:
+                    if (await FindRepositoryAsync(db, payload) is { } repo)
+                        await queue.EnqueueAutomaticAsync(repo, payload.PullRequest, CancellationToken.None);
+                    break;
+
+                case "issue_comment" when payload is { Action: "created", Comment: { } comment, Issue: { PullRequest: not null } issue }
+                                          && comment.Body.Trim().StartsWith("/gander review", StringComparison.OrdinalIgnoreCase)
+                                          && ReviewQueue.IsCollaborator(comment.AuthorAssociation):
+                    if (await FindRepositoryAsync(db, payload) is { Enabled: true } target)
+                    {
+                        var pull = await github.GetPullAsync(target, issue.Number, CancellationToken.None);
+                        await queue.EnqueueRequestedAsync(target, pull, ReviewTrigger.Command, false, null, CancellationToken.None);
+                        try { await github.ReactToCommentAsync(target, comment.Id, "eyes", CancellationToken.None); }
+                        catch (GitHubException e) { log.LogWarning(e, "Could not react to the review command"); }
+                    }
+                    break;
             }
 
             return Results.Accepted();
         }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaxBody));
+    }
+
+    private static Task<Repository?> FindRepositoryAsync(GanderDb db, GhWebhookPayload payload)
+    {
+        var id = payload.Repository?.Id;
+        return db.Repositories.Include(r => r.Installation).SingleOrDefaultAsync(r => r.GitHubId == id);
     }
 
     public static bool IsSignatureValid(byte[] body, string secret, string? header)

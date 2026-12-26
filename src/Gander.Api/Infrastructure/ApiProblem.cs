@@ -15,8 +15,14 @@ public class UserFacingExceptionHandler : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken ct)
     {
-        if (exception is not UserFacingException e) return false;
-        await Results.Problem(e.Message, statusCode: e.Status).ExecuteAsync(context);
+        var result = exception switch
+        {
+            UserFacingException e => Results.Problem(e.Message, statusCode: e.Status),
+            BadHttpRequestException e => Results.Problem("The request is not valid.", statusCode: e.StatusCode),
+            _ => null,
+        };
+        if (result is null) return false;
+        await result.ExecuteAsync(context);
         return true;
     }
 }
