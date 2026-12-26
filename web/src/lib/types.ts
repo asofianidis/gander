@@ -198,6 +198,8 @@ export interface ReviewDetail {
   attempts: number
   nextAttemptAt: string | null
   textRemovedAt: string | null
+  /** Who asked for it, here or on GitHub. */
+  requestedBy: string | null
   findings: Finding[]
   /** Still open from earlier reviews of the same pull request. */
   earlierFindings: Finding[]
@@ -299,4 +301,10 @@ export interface ComparisonDetail {
   a: { prompt: string | null; promptVersion: number | null; model: string }
   b: { prompt: string | null; promptVersion: number | null; model: string }
   pulls: { prNumber: number; prTitle: string; prUrl: string; a: ComparedReview; b: ComparedReview }[]
+}
+
+export interface AuditPage {
+  total: number
+  pageSize: number
+  items: { id: number; at: string; who: string; what: string }[]
 }

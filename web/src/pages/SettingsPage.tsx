@@ -3,18 +3,19 @@ import { Trash2 } from 'lucide-react'
 import { type SubmitEvent, useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 import { useSession } from '../components/session'
-import { Badge, Button, Card, Dialog, ErrorNote, Field, Input, Loaded, PageHeader, Select, Toggle } from '../components/ui'
+import { Badge, Button, ButtonLink, Card, Dialog, ErrorNote, Field, Input, Loaded, PageHeader, Select, Toggle } from '../components/ui'
 import { api, queries } from '../lib/api'
 import { formatCost } from '../lib/format'
 import type { AlertSettings, ModelPrice, Role, Settings, User } from '../lib/types'
 
 export function SettingsPage() {
+  const { isAdmin } = useSession()
   const settings = useQuery(queries.settings)
   const prices = useQuery(queries.prices)
   const alerts = useQuery(queries.alerts)
   return (
     <>
-      <PageHeader title="Settings" />
+      <PageHeader title="Settings" actions={isAdmin && <ButtonLink to="/settings/activity">Activity</ButtonLink>} />
       <div className="max-w-3xl space-y-5">
         <Team />
         <Loaded query={settings}>{(s) => <Polling settings={s} />}</Loaded>

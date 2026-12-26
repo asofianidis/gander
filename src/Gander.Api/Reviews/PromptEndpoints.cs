@@ -1,3 +1,4 @@
+using Gander.Api.Auth;
 using Gander.Api.Data;
 using Gander.Api.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -32,7 +33,7 @@ public static class PromptEndpoints
             db.Prompts.Add(prompt);
             await db.SaveChangesAsync();
             return await GetAsync(db, prompt.Id);
-        });
+        }).WithMetadata(new Audited("Added a prompt"));
 
         // Every change to the text makes a new version, so past reviews still point at what was actually used.
         group.MapPut("/{id:int}", async (int id, PromptRequest req, GanderDb db) =>
@@ -45,14 +46,14 @@ public static class PromptEndpoints
                 db.PromptVersions.Add(new PromptVersion { PromptId = id, Version = ++prompt.CurrentVersion, Content = req.Content.Trim() });
             await db.SaveChangesAsync();
             return await GetAsync(db, id);
-        });
+        }).WithMetadata(new Audited("Changed the prompt {0}", (db, id) => db.Prompts.Where(p => p.Id == id).Select(p => p.Name)));
 
         group.MapPost("/{id:int}/default", async (int id, GanderDb db) =>
         {
             await FindAsync(db, id);
             await db.Prompts.ExecuteUpdateAsync(s => s.SetProperty(p => p.IsDefault, p => p.Id == id));
             return Results.NoContent();
-        });
+        }).WithMetadata(new Audited("Made {0} the default prompt", (db, id) => db.Prompts.Where(p => p.Id == id).Select(p => p.Name)));
 
         group.MapDelete("/{id:int}", async (int id, GanderDb db) =>
         {
@@ -61,7 +62,7 @@ public static class PromptEndpoints
             db.Prompts.Remove(prompt);
             await db.SaveChangesAsync();
             return Results.NoContent();
-        });
+        }).WithMetadata(new Audited("Removed the prompt {0}", (db, id) => db.Prompts.Where(p => p.Id == id).Select(p => p.Name)));
     }
 
     private static IQueryable<PromptDto> Project(GanderDb db, IQueryable<Prompt> prompts) => prompts.AsNoTracking().Select(p => new PromptDto(

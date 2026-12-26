@@ -48,7 +48,7 @@ public static class GitHubWebhook
                     if (await FindRepositoryAsync(db, payload) is { Enabled: true } checkedRepo && await FindPullAsync(db, checkedRepo, check) is { } number)
                     {
                         var pull = await github.GetPullAsync(checkedRepo, number, CancellationToken.None);
-                        if (pull.State == "open") await queue.EnqueueRequestedAsync(checkedRepo, pull, ReviewTrigger.Command, false, null, CancellationToken.None);
+                        if (pull.State == "open") await queue.EnqueueRequestedAsync(checkedRepo, pull, ReviewTrigger.Command, false, null, payload.Sender?.Login, CancellationToken.None);
                     }
                     break;
 
@@ -62,7 +62,7 @@ public static class GitHubWebhook
                     if (await FindRepositoryAsync(db, payload) is { Enabled: true } target)
                     {
                         var pull = await github.GetPullAsync(target, issue.Number, CancellationToken.None);
-                        await queue.EnqueueRequestedAsync(target, pull, ReviewTrigger.Command, false, null, CancellationToken.None);
+                        await queue.EnqueueRequestedAsync(target, pull, ReviewTrigger.Command, false, null, comment.User?.Login, CancellationToken.None);
                         try { await github.ReactToCommentAsync(target, comment.Id, "eyes", CancellationToken.None); }
                         catch (GitHubException e) { log.LogWarning(e, "Could not react to the review command"); }
                     }

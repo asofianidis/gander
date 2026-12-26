@@ -4,7 +4,7 @@ namespace Gander.Api.Data;
 
 /// <summary>
 /// Removes what reviews say about the code once they are old enough. The rows stay, because the dashboard counts them
-/// and they are how Gander knows a pull request was reviewed.
+/// and they are how Gander knows a pull request was reviewed. Also drops activity older than a year.
 /// </summary>
 public class Retention(GanderDb db)
 {
@@ -16,6 +16,9 @@ public class Retention(GanderDb db)
     /// <returns>The number of reviews cleared.</returns>
     public async Task<int> RunAsync(CancellationToken ct)
     {
+        var lastYear = DateTime.UtcNow.AddYears(-1);
+        await db.AuditEntries.Where(a => a.At < lastYear).ExecuteDeleteAsync(ct);
+
         if (await db.Settings.Select(s => s.RetentionDays).SingleAsync(ct) is not { } days) return 0;
         var cutoff = DateTime.UtcNow.AddDays(-days);
         // Without this, SQLite leaves deleted text readable in the file until something else uses the space.

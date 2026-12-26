@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Check, ChevronRight } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { DailyBars, RankedBars } from '../components/charts'
+import { useSession } from '../components/session'
 import { Card, Loaded, PageHeader, Select, Table } from '../components/ui'
 import { queries } from '../lib/api'
 import { capitalize, change, formatCost, formatDuration, formatNumber, helpfulRate, percent, plural } from '../lib/format'
@@ -11,6 +12,7 @@ export function OverviewPage() {
   const [params, setParams] = useSearchParams()
   const days = params.get('days') ?? '30'
   const repositoryId = params.get('repository') ?? ''
+  const { isAdmin } = useSession()
   const analytics = useQuery(queries.analytics({ days, repositoryId }))
   const repositories = useQuery(queries.repositories)
 
@@ -24,7 +26,7 @@ export function OverviewPage() {
   return (
     <>
       <PageHeader title="Overview" />
-      <SetupChecklist />
+      {isAdmin && <SetupChecklist />}
       <div className="mb-5 flex flex-wrap gap-2">
         <Select aria-label="Period" className="!w-auto" value={days} onChange={(e) => set('days', e.target.value)}>
           <option value="7">Last 7 days</option>

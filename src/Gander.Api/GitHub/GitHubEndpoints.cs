@@ -18,7 +18,7 @@ public static class GitHubEndpoints
     {
         var group = api.MapGroup("/github");
 
-        group.MapGet("", async (GanderDb db, IConfiguration config) =>
+        group.MapGet("", async (GanderDb db, Access access, IConfiguration config) =>
         {
             var app = await db.GitHubApps.AsNoTracking().SingleOrDefaultAsync();
             var webUrl = WebUrl(config);
@@ -35,7 +35,7 @@ public static class GitHubEndpoints
                     app.CreatedAt,
                     installUrl = $"{webUrl}/{(webUrl == "https://github.com" ? "apps" : "github-apps")}/{app.Slug}/installations/new",
                 },
-                installations = await db.Installations.OrderBy(i => i.AccountLogin).Select(i => new
+                installations = await db.Installations.Where(i => access.IsAdmin || access.Repositories.Any(r => r.InstallationId == i.Id)).OrderBy(i => i.AccountLogin).Select(i => new
                 {
                     i.Id,
                     i.AccountLogin,
@@ -43,7 +43,7 @@ public static class GitHubEndpoints
                     i.AvatarUrl,
                     i.Suspended,
                     i.MissingAccess,
-                    repositoryCount = i.Repositories.Count,
+                    repositoryCount = access.Repositories.Count(r => r.InstallationId == i.Id),
                 }).ToListAsync(),
             };
         });
@@ -84,7 +84,7 @@ public static class GitHubEndpoints
                 ? "settings/apps/new"
                 : $"organizations/{Uri.EscapeDataString(req.Organization.Trim())}/settings/apps/new";
             return new { action = $"{WebUrl(config)}/{path}?state={Uri.EscapeDataString(state)}", manifest };
-        });
+        }).WithMetadata(new Audited("Started connecting a GitHub App"));
 
         // Step 2: GitHub sends the browser back with a one-time code for the new app's credentials.
         group.MapGet("/callback", async (string? code, string? state, GitHubClient github, GitHubConnection connection,
@@ -127,7 +127,7 @@ public static class GitHubEndpoints
             await connection.SaveAppAsync(info, req.PrivateKey, req.WebhookSecret, !string.IsNullOrEmpty(req.WebhookSecret), ct);
             await connection.SyncAsync(ct);
             return Results.NoContent();
-        });
+        }).WithMetadata(new Audited("Connected a GitHub App"));
 
         group.MapPost("/sync", async (GitHubConnection connection, CancellationToken ct) =>
         {
@@ -140,7 +140,7 @@ public static class GitHubEndpoints
         {
             await connection.DisconnectAsync(ct);
             return Results.NoContent();
-        });
+        }).WithMetadata(new Audited("Disconnected the GitHub App"));
     }
 
     public static bool IsPublic(Uri uri)

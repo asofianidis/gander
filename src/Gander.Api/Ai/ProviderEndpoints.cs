@@ -1,3 +1,4 @@
+using Gander.Api.Auth;
 using Gander.Api.Data;
 using Gander.Api.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -27,7 +28,9 @@ public static class ProviderEndpoints
     {
         var group = api.MapGroup("/providers");
 
-        group.MapGet("", async (GanderDb db) => (await db.Providers.OrderBy(p => p.Name).ToListAsync()).Select(ProviderDto.From));
+        group.MapGet("", async (GanderDb db, Access access) => (await db.Providers.OrderBy(p => p.Name).ToListAsync()).Select(ProviderDto.From)
+            // Members choose between providers when comparing, but do not need to know how they are reached.
+            .Select(p => access.IsAdmin ? p : p with { AwsAccessKeyId = null, Region = null, BaseUrl = null }));
 
         group.MapPost("", async (ProviderRequest req, GanderDb db, SecretProtector secrets) =>
         {
@@ -36,7 +39,7 @@ public static class ProviderEndpoints
             db.Providers.Add(provider);
             await db.SaveChangesAsync();
             return ProviderDto.From(provider);
-        });
+        }).WithMetadata(new Audited("Added an AI provider"));
 
         group.MapPut("/{id:int}", async (int id, ProviderRequest req, GanderDb db, SecretProtector secrets) =>
         {
@@ -45,14 +48,14 @@ public static class ProviderEndpoints
             Apply(provider, req, secrets);
             await db.SaveChangesAsync();
             return ProviderDto.From(provider);
-        });
+        }).WithMetadata(new Audited("Changed the AI provider {0}", (db, id) => db.Providers.Where(p => p.Id == id).Select(p => p.Name)));
 
         group.MapPost("/{id:int}/default", async (int id, GanderDb db) =>
         {
             await FindAsync(db, id);
             await db.Providers.ExecuteUpdateAsync(s => s.SetProperty(p => p.IsDefault, p => p.Id == id));
             return Results.NoContent();
-        });
+        }).WithMetadata(new Audited("Made {0} the default AI provider", (db, id) => db.Providers.Where(p => p.Id == id).Select(p => p.Name)));
 
         group.MapDelete("/{id:int}", async (int id, GanderDb db) =>
         {
@@ -64,7 +67,7 @@ public static class ProviderEndpoints
                 next.IsDefault = true;
             await db.SaveChangesAsync();
             return Results.NoContent();
-        });
+        }).WithMetadata(new Audited("Removed the AI provider {0}", (db, id) => db.Providers.Where(p => p.Id == id).Select(p => p.Name)));
 
         group.MapGet("/{id:int}/models", async (int id, GanderDb db, SecretProtector secrets, IAiClientFactory factory, CancellationToken ct) =>
             await ListAsync(factory.Create(Credentials(await FindAsync(db, id), secrets)), ct));
@@ -105,7 +108,7 @@ public static class ProviderEndpoints
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             return Results.NoContent();
-        });
+        }).WithMetadata(new Audited("Changed model prices"));
     }
 
     public static AiCredentials Credentials(AiProvider p, SecretProtector secrets) => new(

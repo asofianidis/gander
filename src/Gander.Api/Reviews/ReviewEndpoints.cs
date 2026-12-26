@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Linq.Expressions;
 using Gander.Api.Auth;
 using Gander.Api.Data;
@@ -22,7 +23,7 @@ public record FindingStateRequest(FindingState State);
 public record ReviewDetail(
     ReviewListItem Review, string? Summary, string? Error, string? Warning, int Additions, int Deletions, int FilesReviewed, int FilesSkipped, List<SkippedFile> SkippedFiles,
     int? PromptId, string? PromptName, int? PromptVersion, ProviderKind? ProviderKind, long InputTokens, long OutputTokens,
-    int Attempts, DateTime? NextAttemptAt, DateTime? TextRemovedAt, List<FindingDto> Findings, List<FindingDto> EarlierFindings, List<ReviewListItem> OtherReviews);
+    int Attempts, DateTime? NextAttemptAt, DateTime? TextRemovedAt, string? RequestedBy, List<FindingDto> Findings, List<FindingDto> EarlierFindings, List<ReviewListItem> OtherReviews);
 
 /// <param name="SpentThisMonthUsd">Ignored when saving.</param>
 public record SettingsDto(string? PublicUrl, bool PollingEnabled, int PollIntervalMinutes, double? MonthlyBudgetUsd, int? RetentionDays, double? SpentThisMonthUsd);
@@ -66,13 +67,13 @@ public static class ReviewEndpoints
                     && !f.Review.DryRun && f.Review.Status == ReviewStatus.Completed && f.Review.TextRemovedAt == null && f.ReviewId < id && f.State == FindingState.Open)
                 .OrderByDescending(f => f.Severity).ThenBy(f => f.Path).Take(100).ToListAsync();
             return new ReviewDetail(item, r.Summary, r.Error, r.Warning, r.Additions, r.Deletions, r.FilesReviewed, r.FilesSkipped, SkippedFile.Parse(r.SkippedFiles),
-                r.PromptId, r.Prompt?.Name, r.PromptVersion, r.ProviderKind, r.InputTokens, r.OutputTokens, r.Attempts, r.NextAttemptAt, r.TextRemovedAt,
+                r.PromptId, r.Prompt?.Name, r.PromptVersion, r.ProviderKind, r.InputTokens, r.OutputTokens, r.Attempts, r.NextAttemptAt, r.TextRemovedAt, r.RequestedBy,
                 r.Findings.OrderByDescending(f => f.Severity).ThenBy(f => f.Path).ThenBy(f => f.Line).Select(f => ToDto(f, r.PrUrl)).ToList(),
                 earlier.Select(f => ToDto(f, r.PrUrl)).ToList(),
                 samePull.Where(x => x.Id != id).ToList());
         });
 
-        api.MapPost("/reviews", async (StartReviewRequest req, GanderDb db, GitHubClient github, ReviewQueue queue, SpendBudget budget, Access access, CancellationToken ct) =>
+        api.MapPost("/reviews", async (StartReviewRequest req, GanderDb db, GitHubClient github, ReviewQueue queue, SpendBudget budget, Access access, ClaimsPrincipal principal, CancellationToken ct) =>
         {
             var repo = await access.Repositories.Include(r => r.Installation).SingleOrDefaultAsync(r => r.Id == req.RepositoryId, ct)
                 ?? throw UserFacingException.NotFound("Repository");
@@ -88,7 +89,7 @@ public static class ReviewEndpoints
             }
             catch (GitHubException e) { throw new UserFacingException(e.Message, 502); }
 
-            var review = await queue.EnqueueRequestedAsync(repo, pull, ReviewTrigger.Manual, req.DryRun, req.PromptId, ct);
+            var review = await queue.EnqueueRequestedAsync(repo, pull, ReviewTrigger.Manual, req.DryRun, req.PromptId, await db.Users.Where(u => u.Id == principal.UserId()).Select(u => u.Name).SingleAsync(ct), ct);
             return new { review.Id };
         }).WithMetadata(new ReviewersAllowed());
 
@@ -102,7 +103,7 @@ public static class ReviewEndpoints
             // A running review reports its own end, but one waiting for another attempt has nobody to do it.
             if (waiting > 0) await checks.FinishAsync(await db.Reviews.Include(r => r.Repository.Installation).SingleAsync(r => r.Id == id, ct), ct);
             return Results.NoContent();
-        }).WithMetadata(new ReviewersAllowed());
+        }).WithMetadata(new Audited("Cancelled the review of {0}", (db, id) => db.Reviews.Where(r => r.Id == id).Select(r => r.Repository.FullName + " #" + r.PrNumber))).WithMetadata(new ReviewersAllowed());
 
         api.MapPut("/findings/{id:int}/state", async (int id, FindingStateRequest req, GanderDb db, FindingTracker tracker, CheckRuns checks, Access access, CancellationToken ct) =>
         {
@@ -114,7 +115,7 @@ public static class ReviewEndpoints
             await tracker.SetStateAsync([finding], req.State, null, ct);
             await checks.RefreshAsync(finding.Review.RepositoryId, finding.Review.PrNumber, ct);
             return Results.NoContent();
-        }).WithMetadata(new ReviewersAllowed());
+        }).WithMetadata(new Audited("Changed the state of a finding on {0}", (db, id) => db.Findings.Where(f => f.Id == id).Select(f => f.Path + " in " + f.Review.Repository.FullName + " #" + f.Review.PrNumber))).WithMetadata(new ReviewersAllowed());
 
         api.MapPost("/findings/{id:int}/reply", async (int id, GanderDb db, ReplySignal replies, Access access, CancellationToken ct) =>
         {
@@ -147,7 +148,7 @@ public static class ReviewEndpoints
                 (req.PollingEnabled, req.PollIntervalMinutes, req.MonthlyBudgetUsd, req.RetentionDays);
             await db.SaveChangesAsync();
             return Results.NoContent();
-        });
+        }).WithMetadata(new Audited("Changed settings"));
     }
 
     private static FindingDto ToDto(Finding f, string prUrl) => new(

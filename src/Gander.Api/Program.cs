@@ -117,10 +117,11 @@ app.MapGitHubWebhook();
 var api = app.MapGroup("/api").RequireAuthorization().AddEndpointFilter(async (context, next) =>
 {
     var http = context.HttpContext;
-    return HttpMethods.IsGet(http.Request.Method) || await http.RequestServices.GetRequiredService<Access>().CanWriteAsync(http.GetEndpoint())
+    var (access, endpoint) = (http.RequestServices.GetRequiredService<Access>(), http.GetEndpoint());
+    return (HttpMethods.IsGet(http.Request.Method) ? access.IsAdmin || endpoint?.Metadata.GetMetadata<Audit.AdminOnly>() is null : await access.CanWriteAsync(endpoint))
         ? await next(context)
         : Results.Problem("You do not have permission to do that.", statusCode: 403);
-});
+}).AddEndpointFilter(Audit.FilterAsync);
 api.MapUsers();
 api.MapGitHub();
 api.MapRepositories();
@@ -130,6 +131,7 @@ api.MapReviews();
 api.MapComparisons();
 api.MapAlerts();
 api.MapAnalytics();
+api.MapAudit();
 
 app.Map("/api/{**path}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
