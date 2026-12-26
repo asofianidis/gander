@@ -330,7 +330,9 @@ public class ReviewRunner(
 
     private async Task<(IAiClient Client, string Model, string? Effort)> ModelAsync(Review review, CancellationToken ct)
     {
-        var (client, provider, model) = await models.ForAsync(review.Repository.ProviderId, review.Repository.Model, ct);
+        var (client, provider, model) = review.ComparisonId is null
+            ? await models.ForAsync(review.Repository.ProviderId, review.Repository.Model, ct)
+            : await models.ForAsync(review.ProviderId, review.RequestedModel, ct);
         (review.Provider, review.ProviderKind, review.Model) = (provider, provider.Kind, model);
         return (client, model, provider.Effort);
     }

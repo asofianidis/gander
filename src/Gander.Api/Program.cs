@@ -119,6 +119,7 @@ api.MapRepositories();
 api.MapProviders();
 api.MapPrompts();
 api.MapReviews();
+api.MapComparisons();
 api.MapAnalytics();
 
 app.Map("/api/{**path}", () => Results.NotFound());

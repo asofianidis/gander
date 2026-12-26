@@ -5,6 +5,8 @@ import { Shell } from './components/Shell'
 import { ButtonLink, EmptyState, Loaded } from './components/ui'
 import { queries } from './lib/api'
 import { LoginPage, SetupPage } from './pages/AuthPage'
+import { ComparisonPage } from './pages/ComparisonPage'
+import { ComparisonsPage, NewComparisonPage } from './pages/ComparisonsPage'
 import { GitHubPage } from './pages/GitHubPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { NewPromptPage, PromptPage } from './pages/PromptPage'
@@ -35,6 +37,9 @@ export function App() {
                 <Route path="/prompts" element={<PromptsPage />} />
                 <Route path="/prompts/new" element={<NewPromptPage />} />
                 <Route path="/prompts/:id" element={<PromptPage />} />
+                <Route path="/compare" element={<ComparisonsPage />} />
+                <Route path="/compare/new" element={<NewComparisonPage />} />
+                <Route path="/compare/:id" element={<ComparisonPage />} />
                 <Route path="/providers" element={<ProvidersPage />} />
                 <Route path="/github" element={<GitHubPage />} />
                 <Route path="/settings" element={<SettingsPage />} />

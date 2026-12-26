@@ -4,6 +4,8 @@ public enum UserRole { Admin, Member }
 public enum ProviderKind { Anthropic, OpenAI, Bedrock }
 public enum ReviewTrigger { Opened, Push, Command, Manual }
 public enum ReviewStatus { Queued, Running, Completed, Failed, Superseded, Cancelled, Skipped }
+/// <summary>The two sides of a comparison.</summary>
+public enum Variant { A, B }
 public enum FindingState { Open, Fixed, Dismissed }
 public enum RiskLevel { Low, Medium, High }
 
@@ -207,6 +209,11 @@ public class Review
     public ProviderKind? ProviderKind { get; set; }
     public string? Model { get; set; }
 
+    /// <summary>Set when this is one half of a comparison, which also picks the provider and model instead of the repository.</summary>
+    public int? ComparisonId { get; set; }
+    public Variant? Variant { get; set; }
+    public string? RequestedModel { get; set; }
+
     public string? Summary { get; set; }
     public RiskLevel? Risk { get; set; }
     public string? Error { get; set; }
@@ -272,4 +279,14 @@ public class ThreadReply
     public bool Done { get; set; }
     public string? Error { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Two prompts or models run on the same pull requests.</summary>
+public class Comparison
+{
+    public int Id { get; set; }
+    public int RepositoryId { get; set; }
+    public Repository Repository { get; set; } = null!;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public List<Review> Reviews { get; set; } = [];
 }

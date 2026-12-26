@@ -34,7 +34,7 @@ public static class ReviewEndpoints
     {
         api.MapGet("/reviews", async (Access access, int? repositoryId, string? status, string? risk, string? search, int? page) =>
         {
-            var query = access.Reviews.AsNoTracking();
+            var query = access.Reviews.AsNoTracking().Where(r => r.ComparisonId == null);
             if (repositoryId is not null) query = query.Where(r => r.RepositoryId == repositoryId);
             if (ParseEnum<ReviewStatus>(status) is { } s) query = query.Where(r => r.Status == s);
             if (ParseEnum<RiskLevel>(risk) is { } k) query = query.Where(r => r.Risk == k);
@@ -58,7 +58,7 @@ public static class ReviewEndpoints
         {
             var r = await access.Reviews.AsNoTracking().Include(x => x.Prompt).Include(x => x.Findings).SingleOrDefaultAsync(x => x.Id == id)
                 ?? throw UserFacingException.NotFound("Review");
-            var samePull = await db.Reviews.AsNoTracking().Where(x => x.RepositoryId == r.RepositoryId && x.PrNumber == r.PrNumber)
+            var samePull = await db.Reviews.AsNoTracking().Where(x => x.RepositoryId == r.RepositoryId && x.PrNumber == r.PrNumber && x.ComparisonId == null)
                 .OrderByDescending(x => x.Id).Take(50).Select(ListItem).ToListAsync();
             var item = samePull.SingleOrDefault(x => x.Id == id) ?? await db.Reviews.Where(x => x.Id == id).Select(ListItem).SingleAsync();
             var earlier = r.DryRun ? [] : await db.Findings.AsNoTracking().Where(f => f.Review.RepositoryId == r.RepositoryId && f.Review.PrNumber == r.PrNumber

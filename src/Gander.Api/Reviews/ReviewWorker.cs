@@ -47,7 +47,9 @@ public class ReviewWorker(IServiceScopeFactory scopes, ReviewSignal signal, ICon
         while (true)
         {
             var now = DateTime.UtcNow;
-            var id = await db.Reviews.Where(r => r.Status == ReviewStatus.Queued && (r.NextAttemptAt == null || r.NextAttemptAt <= now)).OrderBy(r => r.Id).Select(r => (int?)r.Id).FirstOrDefaultAsync(ct);
+            var id = await db.Reviews.Where(r => r.Status == ReviewStatus.Queued && (r.NextAttemptAt == null || r.NextAttemptAt <= now))
+                // Comparisons can wait. People with an open pull request should not have to.
+                .OrderBy(r => r.ComparisonId != null).ThenBy(r => r.Id).Select(r => (int?)r.Id).FirstOrDefaultAsync(ct);
             if (id is null) return null;
             // The status check makes this safe when another worker picked the same row.
             var claimed = await db.Reviews.Where(r => r.Id == id && r.Status == ReviewStatus.Queued).ExecuteUpdateAsync(s => s

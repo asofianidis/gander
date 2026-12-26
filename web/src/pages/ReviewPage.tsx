@@ -1,8 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, ThumbsDown, ThumbsUp } from 'lucide-react'
-import Markdown from 'react-markdown'
 import { Link, useNavigate, useParams } from 'react-router'
-import remarkGfm from 'remark-gfm'
+import { Prose } from '../components/Prose'
 import { FindingCounts, ReviewBadges, SeverityMark } from '../components/review'
 import { useSession } from '../components/session'
 import { Badge, Button, Card, ErrorNote, Loaded, PageHeader } from '../components/ui'
@@ -142,12 +141,6 @@ const Fact = ({ label, children }: { label: string; children: React.ReactNode })
     <dt className="text-muted">{label}</dt>
     <dd className="min-w-0">{children}</dd>
   </div>
-)
-
-// react-markdown escapes raw HTML, which matters because this text comes from a model reading untrusted code.
-// Images are dropped so that text cannot load anything from another server.
-const Prose = ({ children }: { children: string }) => (
-  <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{children}</Markdown></div>
 )
 
 function FindingCard({ finding: f, canEdit = true }: { finding: Finding; canEdit?: boolean }) {
