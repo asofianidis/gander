@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bot, FolderGit2, GitPullRequest, LayoutDashboard, LogOut, MessageSquareText, Plug, Settings } from 'lucide-react'
+import { Bot, FolderGit2, GitPullRequest, LayoutDashboard, LogOut, MessageSquareText, Plug, Scale, Settings } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import { api } from '../lib/api'
@@ -11,6 +11,7 @@ const links = [
   { to: '/reviews', label: 'Reviews', icon: GitPullRequest },
   { to: '/repositories', label: 'Repositories', icon: FolderGit2 },
   { to: '/prompts', label: 'Prompts', icon: MessageSquareText },
+  { to: '/compare', label: 'Compare', icon: Scale },
   { to: '/providers', label: 'AI providers', icon: Bot },
   { to: '/github', label: 'GitHub', icon: Plug },
   { to: '/settings', label: 'Settings', icon: Settings },

@@ -12,6 +12,9 @@ public class ReviewSignal
     public Task WaitAsync(TimeSpan timeout, CancellationToken ct) => _semaphore.WaitAsync(timeout, ct);
 }
 
+/// <summary>What one side of a comparison runs with.</summary>
+public record ComparedSetup(int PromptId, int ProviderId, string Model);
+
 /// <summary>Decides which pull requests get reviewed. The queue itself is the Reviews table, so it survives restarts.</summary>
 public class ReviewQueue(GanderDb db, ReviewSignal signal)
 {
@@ -51,6 +54,25 @@ public class ReviewQueue(GanderDb db, ReviewSignal signal)
         finally { Lock.Release(); }
     }
 
+    /// <summary>Queues both sides of a comparison as dry runs.</summary>
+    public async Task<int> EnqueueComparisonAsync(Repository repo, List<GhPull> pulls, ComparedSetup a, ComparedSetup b, CancellationToken ct)
+    {
+        var comparison = new Comparison { RepositoryId = repo.Id };
+        foreach (var pull in pulls)
+        {
+            foreach (var (variant, setup) in new[] { (Variant.A, a), (Variant.B, b) })
+            {
+                var review = Create(repo, pull, ReviewTrigger.Manual, true, setup.PromptId);
+                (review.Variant, review.ProviderId, review.RequestedModel) = (variant, setup.ProviderId, setup.Model);
+                comparison.Reviews.Add(review);
+            }
+        }
+        db.Comparisons.Add(comparison);
+        await db.SaveChangesAsync(ct);
+        foreach (var _ in comparison.Reviews) signal.Set();
+        return comparison.Id;
+    }
+
     public static bool IsCollaborator(string association) => association is "OWNER" or "MEMBER" or "COLLABORATOR";
 
     private async Task<Review> AddAsync(Repository repo, GhPull pull, ReviewTrigger trigger, bool dryRun, int? promptId, CancellationToken ct)
@@ -62,24 +84,26 @@ public class ReviewQueue(GanderDb db, ReviewSignal signal)
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewStatus.Superseded), ct);
         }
 
-        var review = new Review
-        {
-            RepositoryId = repo.Id,
-            PrNumber = pull.Number,
-            PrTitle = pull.Title,
-            PrAuthor = pull.Author,
-            PrUrl = pull.HtmlUrl,
-            HeadSha = pull.Head.Sha,
-            Additions = pull.Additions,
-            Deletions = pull.Deletions,
-            Trigger = trigger,
-            DryRun = dryRun,
-            PromptId = promptId,
-            Status = ReviewStatus.Queued,
-        };
+        var review = Create(repo, pull, trigger, dryRun, promptId);
         db.Reviews.Add(review);
         await db.SaveChangesAsync(ct);
         signal.Set();
         return review;
     }
+
+    private static Review Create(Repository repo, GhPull pull, ReviewTrigger trigger, bool dryRun, int? promptId) => new()
+    {
+        RepositoryId = repo.Id,
+        PrNumber = pull.Number,
+        PrTitle = pull.Title,
+        PrAuthor = pull.Author,
+        PrUrl = pull.HtmlUrl,
+        HeadSha = pull.Head.Sha,
+        Additions = pull.Additions,
+        Deletions = pull.Deletions,
+        Trigger = trigger,
+        DryRun = dryRun,
+        PromptId = promptId,
+        Status = ReviewStatus.Queued,
+    };
 }

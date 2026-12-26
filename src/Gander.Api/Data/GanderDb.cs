@@ -15,6 +15,7 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
     public DbSet<AiProvider> Providers => Set<AiProvider>();
     public DbSet<ModelPrice> ModelPrices => Set<ModelPrice>();
     public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<Comparison> Comparisons => Set<Comparison>();
     public DbSet<Finding> Findings => Set<Finding>();
     public DbSet<ThreadReply> ThreadReplies => Set<ThreadReply>();
 
@@ -27,6 +28,7 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
         builder.Properties<ReviewTrigger>().HaveConversion<string>();
         builder.Properties<ReviewStatus>().HaveConversion<string>();
         builder.Properties<FindingState>().HaveConversion<string>();
+        builder.Properties<Variant>().HaveConversion<string>();
         builder.Properties<RiskLevel>().HaveConversion<string>();
         builder.Properties<FindingCategory>().HaveConversion<string>();
         // Severity stays an integer because it is ordered.

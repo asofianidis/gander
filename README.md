@@ -60,6 +60,10 @@ If GitHub or the model provider has a temporary problem, Gander tries again afte
 
 ![A review with three findings](docs/review.png)
 
+### Comparing prompts and models
+
+**Compare** runs two prompts or models on up to ten pull requests you pick, and shows side by side what each one found, how long it took and what it cost. Findings within a few lines of each other count as the same. Nothing is posted.
+
 ### What the model sees
 
 Along with the diff, Gander sends each changed file in full, code elsewhere in the repository that uses the names being changed, and the repository's `AGENTS.md` (or `CLAUDE.md`). Each can be turned off per repository. The search goes by name, so it can miss uses or include unrelated ones.

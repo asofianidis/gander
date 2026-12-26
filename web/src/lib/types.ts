@@ -256,3 +256,35 @@ export interface Analytics {
     fixed: number
   }[]
 }
+
+export interface ComparisonItem {
+  id: number
+  repository: string
+  createdAt: string
+  pullRequests: number
+  unfinished: number
+  a: string
+  b: string
+}
+
+export interface ComparedReview {
+  id: number
+  status: ReviewStatus
+  error: string | null
+  risk: Risk | null
+  costUsd: number | null
+  seconds: number | null
+  inputTokens: number
+  outputTokens: number
+  /** Shared means the other side raised the same problem. */
+  findings: (Pick<Finding, 'path' | 'line' | 'severity' | 'category' | 'title' | 'body'> & { shared: boolean })[]
+}
+
+export interface ComparisonDetail {
+  id: number
+  repository: string
+  createdAt: string
+  a: { prompt: string | null; promptVersion: number | null; model: string }
+  b: { prompt: string | null; promptVersion: number | null; model: string }
+  pulls: { prNumber: number; prTitle: string; prUrl: string; a: ComparedReview; b: ComparedReview }[]
+}

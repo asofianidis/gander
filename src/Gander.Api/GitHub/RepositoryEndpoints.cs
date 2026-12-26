@@ -56,7 +56,7 @@ public static class RepositoryEndpoints
 
     private static IQueryable<RepositoryDto> Project(GanderDb db, IQueryable<Repository> repositories) => repositories.AsNoTracking().Select(r => new RepositoryDto(
         r.Id, r.FullName, r.Private, r.DefaultBranch, r.InstallationId != null, r.Installation!.AccountLogin,
-        db.Reviews.Count(v => v.RepositoryId == r.Id), db.Reviews.Where(v => v.RepositoryId == r.Id).Max(v => (DateTime?)v.QueuedAt),
+        db.Reviews.Count(v => v.RepositoryId == r.Id && v.ComparisonId == null), db.Reviews.Where(v => v.RepositoryId == r.Id).Max(v => (DateTime?)v.QueuedAt),
         new RepositorySettings(r.Enabled, r.PromptId, r.ProviderId, r.Model, r.ReviewOnPush, r.ReviewDrafts, r.ReviewBots,
             r.CollaboratorsOnly, r.IncludeFileContext, r.IncludeGuidelines, r.IncludeRelatedCode, r.MinSeverity, r.MaxComments, r.IgnorePaths, r.BlockOn, r.ReplyToComments, r.LearnFromFeedback)));
 }

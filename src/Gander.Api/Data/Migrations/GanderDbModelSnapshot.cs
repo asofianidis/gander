@@ -64,6 +64,25 @@ namespace Gander.Api.Data.Migrations
                     b.ToTable("Providers");
                 });
 
+            modelBuilder.Entity("Gander.Api.Data.Comparison", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RepositoryId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RepositoryId");
+
+                    b.ToTable("Comparisons");
+                });
+
             modelBuilder.Entity("Gander.Api.Data.Finding", b =>
                 {
                     b.Property<int>("Id")
@@ -432,6 +451,9 @@ namespace Gander.Api.Data.Migrations
                     b.Property<string>("Checkpoint")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("ComparisonId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("TEXT");
 
@@ -505,6 +527,9 @@ namespace Gander.Api.Data.Migrations
                     b.Property<int>("RepositoryId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("RequestedModel")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Risk")
                         .HasColumnType("TEXT");
 
@@ -529,10 +554,15 @@ namespace Gander.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Variant")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Warning")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ComparisonId");
 
                     b.HasIndex("PromptId");
 
@@ -638,6 +668,17 @@ namespace Gander.Api.Data.Migrations
                     b.ToTable("UserRepositories");
                 });
 
+            modelBuilder.Entity("Gander.Api.Data.Comparison", b =>
+                {
+                    b.HasOne("Gander.Api.Data.Repository", "Repository")
+                        .WithMany()
+                        .HasForeignKey("RepositoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Repository");
+                });
+
             modelBuilder.Entity("Gander.Api.Data.Finding", b =>
                 {
                     b.HasOne("Gander.Api.Data.Review", "Review")
@@ -684,6 +725,10 @@ namespace Gander.Api.Data.Migrations
 
             modelBuilder.Entity("Gander.Api.Data.Review", b =>
                 {
+                    b.HasOne("Gander.Api.Data.Comparison", null)
+                        .WithMany("Reviews")
+                        .HasForeignKey("ComparisonId");
+
                     b.HasOne("Gander.Api.Data.Prompt", "Prompt")
                         .WithMany()
                         .HasForeignKey("PromptId")
@@ -731,6 +776,11 @@ namespace Gander.Api.Data.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Gander.Api.Data.Comparison", b =>
+                {
+                    b.Navigation("Reviews");
                 });
 
             modelBuilder.Entity("Gander.Api.Data.Installation", b =>

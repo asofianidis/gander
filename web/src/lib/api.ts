@@ -1,6 +1,7 @@
 import { QueryClient, keepPreviousData, queryOptions } from '@tanstack/react-query'
+import { isUnfinished } from './compare'
 import type {
-  Analytics, AuthStatus, GitHubStatus, ModelInfo, ModelPrice, Prompt, PromptVersion, Provider,
+  Analytics, AuthStatus, ComparisonDetail, ComparisonItem, GitHubStatus, ModelInfo, ModelPrice, Prompt, PromptVersion, Provider,
   Repository, ReviewDetail, ReviewItem, Settings, User,
 } from './types'
 
@@ -102,6 +103,17 @@ export const queries = {
       queryKey: ['analytics', filters],
       queryFn: () => api.get<Analytics>(`/analytics${toQuery(filters)}`),
       placeholderData: keepPreviousData,
+    }),
+  comparisons: queryOptions({
+    queryKey: ['comparisons'],
+    queryFn: () => api.get<ComparisonItem[]>('/comparisons'),
+    refetchInterval: (query) => (query.state.data?.some((c) => c.unfinished > 0) ? 5000 : false),
+  }),
+  comparison: (id: number) =>
+    queryOptions({
+      queryKey: ['comparisons', id],
+      queryFn: () => api.get<ComparisonDetail>(`/comparisons/${id}`),
+      refetchInterval: (query) => (query.state.data?.pulls.some((p) => isUnfinished(p.a) || isUnfinished(p.b)) ? 3000 : false),
     }),
   settings: queryOptions({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/settings') }),
 }
