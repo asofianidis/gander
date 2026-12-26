@@ -29,7 +29,7 @@ public static class GitHubWebhook
     public static void MapGitHubWebhook(this IEndpointRouteBuilder app)
     {
         app.MapPost(GitHubEndpoints.WebhookPath, async (HttpRequest request, GanderDb db, SecretProtector secrets,
-            GitHubConnection connection, ReviewQueue queue, GitHubClient github, ReplySignal replies, CheckRuns checks, ILogger<GitHubClient> log) =>
+            GitHubConnection connection, ReviewQueue queue, GitHubClient github, ReplySignal replies, CheckRuns checks, PullTracker pulls, ILogger<GitHubClient> log) =>
         {
             var gitHubApp = await db.GitHubApps.AsNoTracking().SingleOrDefaultAsync();
             if (gitHubApp?.EncryptedWebhookSecret is null) return Results.NotFound();
@@ -52,7 +52,14 @@ public static class GitHubWebhook
                 case "pull_request" when payload.Action is ("opened" or "reopened" or "synchronize" or "ready_for_review")
                                          && payload.PullRequest is not null:
                     if (await FindRepositoryAsync(db, payload) is { } repo)
+                    {
+                        if (payload.Action == "reopened") await pulls.UpdateAsync(repo, payload.PullRequest, CancellationToken.None);
                         await queue.EnqueueAutomaticAsync(repo, payload.PullRequest, CancellationToken.None);
+                    }
+                    break;
+
+                case "pull_request" when payload is { Action: "closed", PullRequest: { } closed }:
+                    if (await FindRepositoryAsync(db, payload) is { } closedIn) await pulls.UpdateAsync(closedIn, closed, CancellationToken.None);
                     break;
 
                 // Somebody with write access pressed "Re-run" on GitHub.

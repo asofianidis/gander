@@ -5,7 +5,7 @@ import { DailyBars, RankedBars } from '../components/charts'
 import { useSession } from '../components/session'
 import { Card, Loaded, PageHeader, Select, Table } from '../components/ui'
 import { queries } from '../lib/api'
-import { capitalize, change, formatCost, formatDuration, formatNumber, helpfulRate, percent, plural } from '../lib/format'
+import { capitalize, change, formatAgo, formatCost, formatDuration, formatNumber, helpfulRate, percent, plural } from '../lib/format'
 import { severities } from '../lib/types'
 
 export function OverviewPage() {
@@ -41,7 +41,7 @@ export function OverviewPage() {
       </div>
 
       <Loaded query={analytics}>
-        {({ current, previous, daily, categories, repositories, models, prompts, risk }) => (
+        {({ current, previous, daily, categories, repositories, models, prompts, risk, mergedWithFindings }) => (
           <div className={`space-y-5 transition-opacity ${analytics.isPlaceholderData ? 'opacity-50' : ''}`}>
             <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line md:grid-cols-3 xl:grid-cols-6">
               <Stat label="Reviews" value={formatNumber(current.reviews)} delta={change(current.reviews, previous.reviews)} note={current.failed > 0 ? `${current.failed} failed` : undefined} />
@@ -56,6 +56,21 @@ export function OverviewPage() {
               />
               <Stat label="Rated helpful" value={helpfulRate(current.thumbsUp, current.thumbsDown)} note={`${plural(current.thumbsUp + current.thumbsDown, 'reaction')}`} />
             </dl>
+
+            {mergedWithFindings.length > 0 && (
+              <Card title="Merged with open findings" description="Pull requests that went in while a critical or major finding was not fixed or dismissed. Up to 20, newest first.">
+                <Table head={['Pull request', 'Critical', 'Major', 'Merged']}>
+                  {mergedWithFindings.map((m) => (
+                    <tr key={m.reviewId}>
+                      <td><Link to={`/reviews/${m.reviewId}`} className="font-medium hover:underline">{m.title}</Link><span className="block text-muted">{m.repository} #{m.prNumber}</span></td>
+                      <td>{m.critical}</td>
+                      <td>{m.major}</td>
+                      <td className="whitespace-nowrap">{formatAgo(m.mergedAt)}</td>
+                    </tr>
+                  ))}
+                </Table>
+              </Card>
+            )}
 
             <div className="grid gap-5 lg:grid-cols-2">
               <DailyBars title="Reviews per day" data={daily} format={formatNumber} series={[{ key: 'reviews', label: 'Reviews', color: 'var(--series)' }]} />

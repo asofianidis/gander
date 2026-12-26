@@ -301,6 +301,10 @@ public class PullState
 
     /// <summary>Somebody asked for no more automatic reviews of it.</summary>
     public bool Paused { get; set; }
+    public bool Closed { get; set; }
+
+    /// <summary>Null when it was closed without merging.</summary>
+    public DateTime? MergedAt { get; set; }
 }
 
 public class Finding

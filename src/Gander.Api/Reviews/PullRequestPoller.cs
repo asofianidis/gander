@@ -45,6 +45,7 @@ public class PullRequestPoller(IServiceScopeFactory scopes, ILogger<PullRequestP
         var github = services.GetRequiredService<GitHubClient>();
         var queue = services.GetRequiredService<ReviewQueue>();
         var checks = services.GetRequiredService<CheckRuns>();
+        var tracker = services.GetRequiredService<PullTracker>();
 
         var repositories = await db.Repositories.Include(r => r.Installation)
             .Where(r => r.Enabled && r.Installation != null && !r.Installation.Suspended).ToListAsync(ct);
@@ -53,7 +54,8 @@ public class PullRequestPoller(IServiceScopeFactory scopes, ILogger<PullRequestP
             try
             {
                 var known = await db.Reviews.Where(r => r.RepositoryId == repo.Id && !r.DryRun).Select(r => r.PrNumber).Distinct().ToListAsync(ct);
-                foreach (var pull in await github.ListOpenPullsAsync(repo, ct))
+                var open = await github.ListOpenPullsAsync(repo, ct);
+                foreach (var pull in open)
                 {
                     // Turning a repository on should not review everything that was already open.
                     if (pull.CreatedAt.ToUniversalTime() >= repo.EnabledAt || known.Contains(pull.Number))
@@ -61,6 +63,7 @@ public class PullRequestPoller(IServiceScopeFactory scopes, ILogger<PullRequestP
                     else if (!pull.Draft)
                         await checks.SkipAsync(repo, pull, "Opened before Gander was turned on", ct);
                 }
+                await tracker.CatchUpAsync(repo, open.Select(p => p.Number).ToHashSet(), ct);
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {

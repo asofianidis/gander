@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using Gander.Api.Analytics;
 using Gander.Api.Data;
 using Gander.Api.GitHub;
+using Gander.Api.Reviews;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +21,48 @@ public class AnalyticsTests
             InputTokens = 10, OutputTokens = 5, CostUsd = cost,
             Findings = findings.Select(s => new Finding { Path = "p", Title = "t", Body = "b", Severity = s, Category = FindingCategory.Bug, ThumbsUp = 1 }).ToList(),
         };
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Pull_requests_merged_with_serious_findings_are_listed(bool webhook)
+    {
+        await using var app = new GanderFactory();
+        var admin = await app.CreateReadyAsync();
+        await app.WithDbAsync(db =>
+        {
+            db.Reviews.AddRange(Make(3, pr: 1, findings: [Severity.Critical, Severity.Minor]), Make(2, pr: 1, findings: [Severity.Major]),
+                Make(1, pr: 2, findings: [Severity.Major]), Make(1, pr: 3, findings: [Severity.Minor]), Make(1, pr: 4, findings: [Severity.Major]), Make(1, pr: 5, findings: [Severity.Major]));
+            return db.SaveChangesAsync();
+        });
+        // 1 and 3 are merged, 2 was closed without merging, 4 is open and 5 is gone.
+        foreach (var number in new[] { 1, 2, 3 })
+            app.GitHub.Pulls[number] = app.GitHub.AddPull(number) with { State = "closed", MergedAt = number == 2 ? null : DateTime.UtcNow };
+        app.GitHub.AddPull(4);
+        await UpdateAsync("closed", 1, 2, 3);
+
+        var merged = Assert.Single(await MergedAsync());
+        Assert.Equal((2, "acme/widgets", 1, 1, 1), (merged.ReviewId, merged.Repository, merged.PrNumber, merged.Critical, merged.Major));
+
+        app.GitHub.AddPull(1);
+        await UpdateAsync("reopened", 1);
+        Assert.Empty(await MergedAsync());
+
+        async Task<List<MergedPull>> MergedAsync() => (await admin.GetFromJsonAsync<AnalyticsReport>("/api/analytics?days=7", GanderFactory.Json))!.MergedWithFindings;
+
+        async Task UpdateAsync(string action, params int[] numbers)
+        {
+            if (webhook)
+                foreach (var number in numbers)
+                    (await app.CreateClient().SendAsync(FakeGitHub.Webhook("pull_request",
+                        new { action, repository = app.GitHub.Repositories[0], pull_request = app.GitHub.Pulls[number] }))).EnsureSuccessStatusCode();
+            else
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                await app.Services.GetRequiredService<PullRequestPoller>().PollAsync(scope.ServiceProvider, default);
+            }
+        }
     }
 
     [Fact]
