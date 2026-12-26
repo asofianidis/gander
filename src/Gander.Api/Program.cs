@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
+using Gander.Api.Ai;
 using Gander.Api.Auth;
 using Gander.Api.Data;
 using Gander.Api.GitHub;
@@ -33,6 +34,7 @@ services.AddSingleton<SecretProtector>();
 services.AddMemoryCache();
 services.AddHttpClient<GitHubClient>();
 services.AddScoped<GitHubConnection>();
+services.AddSingleton<IAiClientFactory, AiClientFactory>();
 
 services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false)));
@@ -86,6 +88,7 @@ var api = app.MapGroup("/api").RequireAuthorization().AddEndpointFilter(async (c
 api.MapUsers();
 api.MapGitHub();
 api.MapRepositories();
+api.MapProviders();
 
 app.Map("/api/{**path}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
