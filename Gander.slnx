@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Gander.Api/Gander.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Gander.Tests/Gander.Tests.csproj" />
+  </Folder>
+</Solution>
