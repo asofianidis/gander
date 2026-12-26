@@ -34,6 +34,8 @@ services.AddOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagem
             Directory.CreateDirectory(Path.Combine(DataDir(sp), "keys")), sp.GetRequiredService<ILoggerFactory>()));
 services.AddSingleton<SecretProtector>();
 services.AddMemoryCache();
+services.AddHttpContextAccessor();
+services.AddScoped<Access>();
 services.AddHttpClient<GitHubClient>();
 services.AddScoped<GitHubConnection>();
 services.AddSingleton<IAiClientFactory, AiClientFactory>();
@@ -77,6 +79,14 @@ services.AddRateLimiter(o =>
 var app = builder.Build();
 await DatabaseInitializer.InitializeAsync(app.Services);
 
+if (args is ["reset-password", var email])
+{
+    var password = await AuthEndpoints.ResetPasswordAsync(app.Services, email);
+    Console.WriteLine(password is null ? $"Nobody has the email {email}." : $"New password for {email}: {password}");
+    Environment.ExitCode = password is null ? 1 : 0;
+    return;
+}
+
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseDefaultFiles();
@@ -89,13 +99,13 @@ app.MapGet("/healthz", () => "ok");
 app.MapAuth();
 app.MapGitHubWebhook();
 
-// Everything in this group needs a session, and every write needs an admin.
+// Everything in this group needs a session, and writes need an admin unless marked otherwise.
 var api = app.MapGroup("/api").RequireAuthorization().AddEndpointFilter(async (context, next) =>
 {
     var http = context.HttpContext;
-    return HttpMethods.IsGet(http.Request.Method) || http.User.IsInRole(nameof(UserRole.Admin))
+    return HttpMethods.IsGet(http.Request.Method) || await http.RequestServices.GetRequiredService<Access>().CanWriteAsync(http.GetEndpoint())
         ? await next(context)
-        : Results.Problem("Only admins can make changes.", statusCode: 403);
+        : Results.Problem("You do not have permission to do that.", statusCode: 403);
 });
 api.MapUsers();
 api.MapGitHub();

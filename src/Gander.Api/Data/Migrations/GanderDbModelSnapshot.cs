@@ -518,6 +518,14 @@ namespace Gander.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("AllRepositories")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("CanReview")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -547,6 +555,21 @@ namespace Gander.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("UserRepositories", b =>
+                {
+                    b.Property<int>("RepositoriesId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("RepositoriesId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("UserRepositories");
                 });
 
             modelBuilder.Entity("Gander.Api.Data.Finding", b =>
@@ -616,6 +639,21 @@ namespace Gander.Api.Data.Migrations
                     b.Navigation("Provider");
 
                     b.Navigation("Repository");
+                });
+
+            modelBuilder.Entity("UserRepositories", b =>
+                {
+                    b.HasOne("Gander.Api.Data.Repository", null)
+                        .WithMany()
+                        .HasForeignKey("RepositoriesId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gander.Api.Data.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Gander.Api.Data.Installation", b =>

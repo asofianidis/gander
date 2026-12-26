@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Gander.Api.Auth;
 using Gander.Api.Data;
 using Gander.Api.GitHub;
 using Gander.Api.Infrastructure;
@@ -31,9 +32,9 @@ public static class ReviewEndpoints
 
     public static void MapReviews(this RouteGroupBuilder api)
     {
-        api.MapGet("/reviews", async (GanderDb db, int? repositoryId, string? status, string? risk, string? search, int? page) =>
+        api.MapGet("/reviews", async (Access access, int? repositoryId, string? status, string? risk, string? search, int? page) =>
         {
-            var query = db.Reviews.AsNoTracking();
+            var query = access.Reviews.AsNoTracking();
             if (repositoryId is not null) query = query.Where(r => r.RepositoryId == repositoryId);
             if (ParseEnum<ReviewStatus>(status) is { } s) query = query.Where(r => r.Status == s);
             if (ParseEnum<RiskLevel>(risk) is { } k) query = query.Where(r => r.Risk == k);
@@ -53,9 +54,9 @@ public static class ReviewEndpoints
             };
         });
 
-        api.MapGet("/reviews/{id:int}", async (int id, GanderDb db) =>
+        api.MapGet("/reviews/{id:int}", async (int id, GanderDb db, Access access) =>
         {
-            var r = await db.Reviews.AsNoTracking().Include(x => x.Prompt).Include(x => x.Findings).SingleOrDefaultAsync(x => x.Id == id)
+            var r = await access.Reviews.AsNoTracking().Include(x => x.Prompt).Include(x => x.Findings).SingleOrDefaultAsync(x => x.Id == id)
                 ?? throw UserFacingException.NotFound("Review");
             var samePull = await db.Reviews.AsNoTracking().Where(x => x.RepositoryId == r.RepositoryId && x.PrNumber == r.PrNumber)
                 .OrderByDescending(x => x.Id).Take(50).Select(ListItem).ToListAsync();
@@ -70,9 +71,9 @@ public static class ReviewEndpoints
                 samePull.Where(x => x.Id != id).ToList());
         });
 
-        api.MapPost("/reviews", async (StartReviewRequest req, GanderDb db, GitHubClient github, ReviewQueue queue, SpendBudget budget, CancellationToken ct) =>
+        api.MapPost("/reviews", async (StartReviewRequest req, GanderDb db, GitHubClient github, ReviewQueue queue, SpendBudget budget, Access access, CancellationToken ct) =>
         {
-            var repo = await db.Repositories.Include(r => r.Installation).SingleOrDefaultAsync(r => r.Id == req.RepositoryId, ct)
+            var repo = await access.Repositories.Include(r => r.Installation).SingleOrDefaultAsync(r => r.Id == req.RepositoryId, ct)
                 ?? throw UserFacingException.NotFound("Repository");
             if (req.PromptId is { } p && !await db.Prompts.AnyAsync(x => x.Id == p, ct)) throw UserFacingException.NotFound("Prompt");
             if (!await db.Providers.AnyAsync(ct)) throw new UserFacingException("Add an AI provider before running reviews.");
@@ -88,24 +89,26 @@ public static class ReviewEndpoints
 
             var review = await queue.EnqueueRequestedAsync(repo, pull, ReviewTrigger.Manual, req.DryRun, req.PromptId, ct);
             return new { review.Id };
-        });
+        }).WithMetadata(new ReviewersAllowed());
 
-        api.MapPost("/reviews/{id:int}/cancel", async (int id, GanderDb db, RunningReviews running) =>
+        api.MapPost("/reviews/{id:int}/cancel", async (int id, GanderDb db, RunningReviews running, Access access, CancellationToken ct) =>
         {
+            await access.RequireReviewAsync(id, ct);
             var waiting = await db.Reviews.Where(r => r.Id == id && r.Status == ReviewStatus.Queued).ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.Status, ReviewStatus.Cancelled).SetProperty(r => r.CompletedAt, DateTime.UtcNow)
                 .SetProperty(r => r.NextAttemptAt, (DateTime?)null).SetProperty(r => r.Checkpoint, (string?)null));
             if (waiting == 0 && !running.Cancel(id)) throw new UserFacingException("This review is not running.", 409);
             return Results.NoContent();
-        });
+        }).WithMetadata(new ReviewersAllowed());
 
-        api.MapPut("/findings/{id:int}/state", async (int id, FindingStateRequest req, GanderDb db, FindingTracker tracker, CancellationToken ct) =>
+        api.MapPut("/findings/{id:int}/state", async (int id, FindingStateRequest req, GanderDb db, FindingTracker tracker, Access access, CancellationToken ct) =>
         {
             var finding = await db.Findings.Include(f => f.Review.Repository.Installation).SingleOrDefaultAsync(f => f.Id == id, ct)
                 ?? throw UserFacingException.NotFound("Finding");
+            await access.RequireReviewAsync(finding.ReviewId, ct);
             await tracker.SetStateAsync([finding], req.State, null, ct);
             return Results.NoContent();
-        });
+        }).WithMetadata(new ReviewersAllowed());
 
         api.MapGet("/settings", async (GanderDb db, SpendBudget budget, CancellationToken ct) =>
         {

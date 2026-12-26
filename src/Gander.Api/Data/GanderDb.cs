@@ -33,7 +33,13 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
 
     protected override void OnModelCreating(ModelBuilder model)
     {
-        model.Entity<User>().HasIndex(u => u.Email).IsUnique();
+        model.Entity<User>(e =>
+        {
+            e.HasIndex(u => u.Email).IsUnique();
+            // The sentinel lets a false value be saved in spite of the default, which is for accounts that already exist.
+            e.Property(u => u.AllRepositories).HasDefaultValue(true).HasSentinel(true);
+            e.HasMany(u => u.Repositories).WithMany().UsingEntity("UserRepositories");
+        });
         model.Entity<Installation>().HasIndex(i => i.GitHubId).IsUnique();
         model.Entity<ModelPrice>().HasIndex(p => p.Model).IsUnique();
         model.Entity<PromptVersion>().HasIndex(v => new { v.PromptId, v.Version }).IsUnique();

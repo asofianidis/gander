@@ -1,3 +1,4 @@
+using Gander.Api.Auth;
 using Gander.Api.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,14 +20,14 @@ public record AnalyticsReport(
 public static class AnalyticsEndpoints
 {
     public static void MapAnalytics(this RouteGroupBuilder api) =>
-        api.MapGet("/analytics", async (GanderDb db, int? days, int? repositoryId, CancellationToken ct) =>
+        api.MapGet("/analytics", async (Access access, int? days, int? repositoryId, CancellationToken ct) =>
         {
             var length = Math.Clamp(days ?? 30, 1, 365);
             // Whole UTC days, ending today, compared with the same number of days before that.
             var from = DateTime.UtcNow.Date.AddDays(1 - length);
             var previousFrom = from.AddDays(-length);
 
-            var reviews = db.Reviews.AsNoTracking().Where(r => r.QueuedAt >= previousFrom && (repositoryId == null || r.RepositoryId == repositoryId));
+            var reviews = access.Reviews.AsNoTracking().Where(r => r.QueuedAt >= previousFrom && (repositoryId == null || r.RepositoryId == repositoryId));
             var rows = await reviews.Select(r => new Row(
                 r.Id, r.RepositoryId, r.Repository.FullName, r.PrNumber, r.Status, r.DryRun, r.Risk, r.Model, r.PromptId,
                 r.Prompt!.Name, r.PromptVersion, r.QueuedAt, r.StartedAt, r.CompletedAt, r.InputTokens, r.OutputTokens, r.CostUsd)).ToListAsync(ct);

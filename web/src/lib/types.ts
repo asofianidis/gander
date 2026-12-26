@@ -15,6 +15,10 @@ export interface User {
   name: string
   role: Role
   createdAt: string
+  /** Always true for admins. */
+  canReview: boolean
+  /** Null means every repository. */
+  repositoryIds: number[] | null
 }
 
 export interface AuthStatus {

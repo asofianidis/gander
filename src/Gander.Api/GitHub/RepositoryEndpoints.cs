@@ -1,3 +1,4 @@
+using Gander.Api.Auth;
 using Gander.Api.Data;
 using Gander.Api.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -16,10 +17,10 @@ public static class RepositoryEndpoints
 {
     public static void MapRepositories(this RouteGroupBuilder api)
     {
-        api.MapGet("/repositories", (GanderDb db) => Project(db, db.Repositories.OrderBy(r => r.FullName)).ToListAsync());
+        api.MapGet("/repositories", (GanderDb db, Access access) => Project(db, access.Repositories.OrderBy(r => r.FullName)).ToListAsync());
 
-        api.MapGet("/repositories/{id:int}", async (int id, GanderDb db) =>
-            await Project(db, db.Repositories.Where(r => r.Id == id)).SingleOrDefaultAsync() ?? throw UserFacingException.NotFound("Repository"));
+        api.MapGet("/repositories/{id:int}", async (int id, GanderDb db, Access access) =>
+            await Project(db, access.Repositories.Where(r => r.Id == id)).SingleOrDefaultAsync() ?? throw UserFacingException.NotFound("Repository"));
 
         api.MapPut("/repositories/{id:int}", async (int id, RepositorySettings req, GanderDb db) =>
         {

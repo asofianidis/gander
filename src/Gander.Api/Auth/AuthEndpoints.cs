@@ -14,9 +14,14 @@ public record SetupRequest(string Email, string Name, string Password, string? S
 public record LoginRequest(string Email, string Password);
 public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public record CreateUserRequest(string Email, string Name, string Password, UserRole Role);
-public record UserDto(int Id, string Email, string Name, UserRole Role, DateTime CreatedAt)
+public record SetPasswordRequest(string Password);
+
+/// <param name="RepositoryIds">Null for all repositories, including ones added later.</param>
+public record UpdateUserRequest(UserRole Role, bool CanReview, List<int>? RepositoryIds);
+public record UserDto(int Id, string Email, string Name, UserRole Role, DateTime CreatedAt, bool CanReview, List<int>? RepositoryIds)
 {
-    public static UserDto From(User u) => new(u.Id, u.Email, u.Name, u.Role, u.CreatedAt);
+    public static UserDto From(User u) => new(u.Id, u.Email, u.Name, u.Role, u.CreatedAt, u.CanReview || u.Role == UserRole.Admin,
+        u.AllRepositories || u.Role == UserRole.Admin ? null : u.Repositories.Select(r => r.Id).ToList());
 }
 
 public static class AuthEndpoints
@@ -34,7 +39,7 @@ public static class AuthEndpoints
 
         auth.MapGet("/status", async (GanderDb db, IConfiguration config, ClaimsPrincipal principal) =>
         {
-            var user = principal.UserId() is { } id ? await db.Users.FindAsync(id) : null;
+            var user = principal.UserId() is { } id ? await db.Users.Include(u => u.Repositories).SingleOrDefaultAsync(u => u.Id == id) : null;
             return new
             {
                 needsSetup = !await db.Users.AnyAsync(),
@@ -90,9 +95,7 @@ public static class AuthEndpoints
             var user = await db.Users.FindAsync(http.User.UserId()) ?? throw UserFacingException.NotFound("User");
             if (Hasher.VerifyHashedPassword(user, user.PasswordHash, req.CurrentPassword) == PasswordVerificationResult.Failed)
                 throw new UserFacingException("Your current password is incorrect.");
-            ValidatePassword(req.NewPassword);
-            user.PasswordHash = Hasher.HashPassword(user, req.NewPassword);
-            user.SecurityStamp = Guid.NewGuid().ToString("N");
+            SetPassword(user, req.NewPassword);
             await db.SaveChangesAsync();
             await SignInAsync(http, user);
             return Results.NoContent();
@@ -102,10 +105,32 @@ public static class AuthEndpoints
     public static void MapUsers(this RouteGroupBuilder api)
     {
         api.MapGet("/users", async (GanderDb db) =>
-            (await db.Users.OrderBy(u => u.CreatedAt).ToListAsync()).Select(UserDto.From));
+            (await db.Users.Include(u => u.Repositories).OrderBy(u => u.CreatedAt).ToListAsync()).Select(UserDto.From));
 
         api.MapPost("/users", async (CreateUserRequest req, GanderDb db) =>
             UserDto.From(await AddUserAsync(db, req.Email, req.Name, req.Password, req.Role)));
+
+        api.MapPut("/users/{id:int}", async (int id, UpdateUserRequest req, GanderDb db, ClaimsPrincipal principal) =>
+        {
+            var user = await db.Users.Include(u => u.Repositories).SingleOrDefaultAsync(u => u.Id == id) ?? throw UserFacingException.NotFound("User");
+            // Like deleting, this guarantees one admin always remains.
+            if (principal.UserId() == id && req.Role != user.Role) throw new UserFacingException("You cannot change your own role.");
+            (user.Role, user.CanReview, user.AllRepositories) = (req.Role, req.CanReview, req.RepositoryIds is null);
+            var ids = req.RepositoryIds ?? [];
+            user.Repositories = await db.Repositories.Where(r => ids.Contains(r.Id)).ToListAsync();
+            await db.SaveChangesAsync();
+            return UserDto.From(user);
+        });
+
+        api.MapPost("/users/{id:int}/password", async (int id, SetPasswordRequest req, GanderDb db, ClaimsPrincipal principal) =>
+        {
+            // Changing your own asks for the current one.
+            if (principal.UserId() == id) throw new UserFacingException("Change your own password in the form for that.");
+            var user = await db.Users.FindAsync(id) ?? throw UserFacingException.NotFound("User");
+            SetPassword(user, req.Password);
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        });
 
         api.MapDelete("/users/{id:int}", async (int id, GanderDb db, ClaimsPrincipal principal) =>
         {
@@ -115,6 +140,27 @@ public static class AuthEndpoints
                 throw UserFacingException.NotFound("User");
             return Results.NoContent();
         });
+    }
+
+    /// <summary>The way back in when no admin can sign in. Run on the server as "reset-password EMAIL".</summary>
+    /// <returns>The new password, or null if nobody has that email.</returns>
+    public static async Task<string?> ResetPasswordAsync(IServiceProvider services, string email)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GanderDb>();
+        email = Normalize(email);
+        if (await db.Users.SingleOrDefaultAsync(u => u.Email == email) is not { } user) return null;
+        var password = RandomNumberGenerator.GetString("abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789", 20);
+        SetPassword(user, password);
+        await db.SaveChangesAsync();
+        return password;
+    }
+
+    private static void SetPassword(User user, string password)
+    {
+        ValidatePassword(password);
+        user.PasswordHash = Hasher.HashPassword(user, password);
+        user.SecurityStamp = Guid.NewGuid().ToString("N");
     }
 
     /// <summary>Ends sessions for deleted users and changed passwords, and picks up role changes.</summary>

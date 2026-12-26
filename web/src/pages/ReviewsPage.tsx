@@ -8,7 +8,7 @@ import { api, queries } from '../lib/api'
 import { capitalize, formatAgo, formatCost, plural } from '../lib/format'
 
 export function ReviewsPage() {
-  const { isAdmin } = useSession()
+  const { canReview } = useSession()
   const [params, setParams] = useSearchParams()
   const [starting, setStarting] = useState(false)
   const get = (key: string) => params.get(key) ?? ''
@@ -29,7 +29,7 @@ export function ReviewsPage() {
 
   return (
     <>
-      <PageHeader title="Reviews" actions={isAdmin && <Button variant="primary" onClick={() => setStarting(true)}>Review a pull request</Button>} />
+      <PageHeader title="Reviews" actions={canReview && <Button variant="primary" onClick={() => setStarting(true)}>Review a pull request</Button>} />
       <div className="mb-4 flex flex-wrap gap-2">
         <Input type="search" aria-label="Search" placeholder="Title, author or number" className="!w-56" value={get('search')} onChange={(e) => set('search', e.target.value)} />
         <Select aria-label="Repository" className="!w-auto max-w-56" value={get('repository')} onChange={(e) => set('repository', e.target.value)}>

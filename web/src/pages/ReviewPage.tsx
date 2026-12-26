@@ -20,7 +20,7 @@ export function ReviewPage() {
 
 function Detail({ detail }: { detail: ReviewDetail }) {
   const { review, findings } = detail
-  const { isAdmin } = useSession()
+  const { canReview } = useSession()
   const navigate = useNavigate()
   const client = useQueryClient()
   const rerun = useMutation({
@@ -45,8 +45,8 @@ function Detail({ detail }: { detail: ReviewDetail }) {
         description={`${review.repository} #${review.prNumber} by ${review.prAuthor}, ${formatAgo(review.queuedAt)}`}
         actions={
           <>
-            {isAdmin && !active && <Button pending={rerun.isPending} onClick={() => rerun.mutate()}>Review again</Button>}
-            {isAdmin && active && <Button pending={cancel.isPending} onClick={() => cancel.mutate()}>Cancel review</Button>}
+            {canReview && !active && <Button pending={rerun.isPending} onClick={() => rerun.mutate()}>Review again</Button>}
+            {canReview && active && <Button pending={cancel.isPending} onClick={() => cancel.mutate()}>Cancel review</Button>}
             <a href={review.prUrl} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3.5 font-medium hover:bg-sunken">
               View on GitHub <ExternalLink className="size-3.5" aria-hidden />
             </a>
@@ -150,7 +150,7 @@ const Prose = ({ children }: { children: string }) => (
 )
 
 function FindingCard({ finding: f, canEdit = true }: { finding: Finding; canEdit?: boolean }) {
-  const { isAdmin } = useSession()
+  const { canReview } = useSession()
   const client = useQueryClient()
   const setState = useMutation({
     mutationFn: (state: FindingState) => api.put(`/findings/${f.id}/state`, { state }),
@@ -181,7 +181,7 @@ function FindingCard({ finding: f, canEdit = true }: { finding: Finding; canEdit
           {f.thumbsDown > 0 && <span className="inline-flex items-center gap-1"><ThumbsDown className="size-3.5" aria-label="Thumbs down" />{f.thumbsDown}</span>}
         </div>
       )}
-      {isAdmin && canEdit && (
+      {canReview && canEdit && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {f.state === 'open' ? (
             <>
