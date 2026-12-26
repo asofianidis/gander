@@ -140,7 +140,7 @@ function SettingsForm({ title, description, settings, isPrivate, actions, notice
           )}
         </Card>
 
-        <Card title="What to report" description="A .gander.yml file in the repository can override some of this. See the README.">
+        <Card title="What to report" description={<>A <a className="text-link hover:underline" href="https://github.com/asofianidis/gander/blob/main/docs/repositories.md#settings-in-the-repository" target="_blank" rel="noreferrer">.gander.yml file</a> in the repository can override some of this.</>}>
           <div className="grid gap-5 md:grid-cols-2">
             <Field label="Lowest severity to report">
               <Select value={form.minSeverity} onChange={(e) => set('minSeverity', e.target.value as Severity)}>
