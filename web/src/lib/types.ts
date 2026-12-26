@@ -255,6 +255,7 @@ export interface Analytics {
   daily: DayPoint[]
   categories: { category: string; count: number }[]
   risk: Record<Risk, number>
+  mergedWithFindings: { reviewId: number; repository: string; prNumber: number; title: string; mergedAt: string; critical: number; major: number }[]
   repositories: { id: number; name: string; reviews: number; pullRequests: number; findings: number; costUsd: number | null }[]
   models: {
     model: string

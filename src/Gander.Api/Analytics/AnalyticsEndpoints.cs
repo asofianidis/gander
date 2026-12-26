@@ -1,5 +1,6 @@
 using Gander.Api.Auth;
 using Gander.Api.Data;
+using Gander.Api.Reviews;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gander.Api.Analytics;
@@ -13,14 +14,16 @@ public record RiskCounts(int Low, int Medium, int High);
 public record RepositoryStats(int Id, string Name, int Reviews, int PullRequests, int Findings, double? CostUsd);
 public record ModelStats(string Model, int Reviews, double FindingsPerReview, double? AverageSeconds, double? CostUsd, int ThumbsUp, int ThumbsDown, int Findings, int Fixed);
 public record PromptStats(int? PromptId, string Name, int? Version, int Reviews, double FindingsPerReview, int ThumbsUp, int ThumbsDown, int Findings, int Fixed);
+/// <param name="ReviewId">The latest review with one of them, whose page lists the others too.</param>
+public record MergedPull(int ReviewId, string Repository, int PrNumber, string Title, DateTime MergedAt, int Critical, int Major);
 public record AnalyticsReport(
     Totals Current, Totals Previous, List<DayPoint> Daily, List<CategoryCount> Categories, RiskCounts Risk,
-    List<RepositoryStats> Repositories, List<ModelStats> Models, List<PromptStats> Prompts);
+    List<RepositoryStats> Repositories, List<ModelStats> Models, List<PromptStats> Prompts, List<MergedPull> MergedWithFindings);
 
 public static class AnalyticsEndpoints
 {
     public static void MapAnalytics(this RouteGroupBuilder api) =>
-        api.MapGet("/analytics", async (Access access, int? days, int? repositoryId, CancellationToken ct) =>
+        api.MapGet("/analytics", async (Access access, GanderDb db, int? days, int? repositoryId, CancellationToken ct) =>
         {
             var length = Math.Clamp(days ?? 30, 1, 365);
             // Whole UTC days, ending today, compared with the same number of days before that.
@@ -33,6 +36,13 @@ public static class AnalyticsEndpoints
                 r.Prompt!.Name, r.PromptVersion, r.QueuedAt, r.StartedAt, r.CompletedAt, r.InputTokens, r.OutputTokens, r.CostUsd)).ToListAsync(ct);
             var findings = (await reviews.Where(r => r.Status == ReviewStatus.Completed && !r.DryRun).SelectMany(r => r.Findings)
                 .Select(f => new FindingRow(f.ReviewId, f.Severity, f.Category, f.ThumbsUp, f.ThumbsDown, f.State)).ToListAsync(ct)).ToLookup(f => f.ReviewId);
+
+            var merged = await (
+                from p in db.PullStates.AsNoTracking()
+                where p.MergedAt >= @from && (repositoryId == null || p.RepositoryId == repositoryId) && access.Repositories.Any(r => r.Id == p.RepositoryId)
+                from f in db.Findings.Serious()
+                where f.Review.RepositoryId == p.RepositoryId && f.Review.PrNumber == p.PrNumber
+                select new { p.Id, p.Repository.FullName, p.PrNumber, p.MergedAt, f.ReviewId, f.Review.PrTitle, f.Severity }).ToListAsync(ct);
 
             var current = rows.Where(r => r.QueuedAt >= from).ToList();
             var done = current.Where(r => r.Counts).ToList();
@@ -58,7 +68,10 @@ public static class AnalyticsEndpoints
                     Cost(g), Up(g), Down(g), Found(g), Fixed(g))).OrderByDescending(m => m.Reviews).ToList(),
                 done.GroupBy(r => (r.PromptId, r.PromptName, r.PromptVersion)).Select(g => new PromptStats(g.Key.PromptId,
                     g.Key.PromptName ?? "Deleted prompt", g.Key.PromptId is null ? null : g.Key.PromptVersion, g.Count(), PerReview(g), Up(g), Down(g), Found(g), Fixed(g)))
-                    .OrderByDescending(p => p.Reviews).ToList());
+                    .OrderByDescending(p => p.Reviews).ToList(),
+                merged.GroupBy(m => m.Id).Select(g => (Latest: g.MaxBy(m => m.ReviewId)!, All: g)).Select(g => new MergedPull(g.Latest.ReviewId, g.Latest.FullName,
+                    g.Latest.PrNumber, g.Latest.PrTitle, g.Latest.MergedAt!.Value, g.All.Count(m => m.Severity == Severity.Critical), g.All.Count(m => m.Severity == Severity.Major)))
+                    .OrderByDescending(m => m.MergedAt).Take(20).ToList());
 
             double PerReview(IEnumerable<Row> g) => g.Average(r => (double)findings[r.Id].Count());
             int Found(IEnumerable<Row> g) => g.Sum(r => findings[r.Id].Count());

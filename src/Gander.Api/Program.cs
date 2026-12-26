@@ -54,6 +54,7 @@ services.AddHttpClient<AlertSender>(c => c.Timeout = TimeSpan.FromSeconds(10)).R
 services.AddScoped<ReviewQueue>();
 services.AddScoped<FindingTracker>();
 services.AddScoped<CheckRuns>();
+services.AddScoped<PullTracker>();
 services.AddScoped<ReviewRunner>();
 services.AddHostedService<ReviewWorker>();
 services.AddHostedService<CheckRunWorker>();

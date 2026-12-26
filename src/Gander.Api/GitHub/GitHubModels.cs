@@ -16,7 +16,7 @@ public record GhToken(string Token, DateTime ExpiresAt);
 public record GhRef(string Sha, string Ref);
 public record GhPull(
     int Number, string Title, string? Body, string State, bool Draft, string HtmlUrl, GhAccount? User,
-    string AuthorAssociation, GhRef Head, GhRef Base, DateTime CreatedAt, int Additions, int Deletions)
+    string AuthorAssociation, GhRef Head, GhRef Base, DateTime CreatedAt, int Additions, int Deletions, DateTime? MergedAt = null)
 {
     /// <summary>GitHub sends no user for deleted accounts, and shows them as "ghost".</summary>
     [System.Text.Json.Serialization.JsonIgnore]

@@ -94,6 +94,8 @@ Each review also shows up as a check named **Gander** on the commit. By default 
 
 Pull requests your settings leave out, such as ones from bots, get a neutral check so that a required check does not hold them up. Use **Re-run** on the check to ask for a review. For merge queues, a GitHub App connected with an earlier version also needs the permission **Merge queues: Read-only** and the **Merge group** event.
 
+The overview lists pull requests that were merged while a critical or major finding was still open. Open one to see what is left, and mark it as fixed or dismiss it to clear it from the list.
+
 If you connected GitHub with an earlier version of Gander, the GitHub page lists the access the app still needs.
 
 React to a comment with 👍 or 👎 to rate it. Gander reads reactions once an hour for two weeks.

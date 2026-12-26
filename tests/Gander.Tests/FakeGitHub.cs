@@ -119,7 +119,7 @@ public class FakeGitHub
                     : Error(HttpStatusCode.NotFound, "Not Found");
             if (path.Contains("/tarball/"))
                 return hub.Archive.IsEmpty ? Error(HttpStatusCode.NotFound, "Not Found") : new HttpResponseMessage { Content = new ByteArrayContent(hub.CreateArchive()) };
-            if (path.EndsWith("/pulls")) return Ok(hub.Pulls.Values.ToList());
+            if (path.EndsWith("/pulls")) return Ok(hub.Pulls.Values.Where(p => p.State == "open").ToList());
             if ((m = Regex.Match(path, @"/contents/(.+)$")).Success)
                 return (request.RequestUri.Query == "?ref=base" ? hub.BaseContents : hub.Contents).TryGetValue(m.Groups[1].Value, out var text)
                     ? new HttpResponseMessage { Content = new StringContent(text) }
