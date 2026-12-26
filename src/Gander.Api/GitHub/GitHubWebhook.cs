@@ -14,6 +14,18 @@ public static class GitHubWebhook
     // GitHub caps payloads at 25 MB.
     private const int MaxBody = 25 * 1024 * 1024;
 
+    private const string Help =
+        """
+        **What you can ask Gander here**
+
+        - `/gander review` reviews this pull request now
+        - `/gander pause` stops reviews of new commits on this pull request
+        - `/gander resume` starts them again, and reviews what was missed
+        - `/gander help` shows this list
+
+        Reply to a finding to ask about it or disagree, or reply `/gander dismiss` to dismiss it.
+        """;
+
     public static void MapGitHubWebhook(this IEndpointRouteBuilder app)
     {
         app.MapPost(GitHubEndpoints.WebhookPath, async (HttpRequest request, GanderDb db, SecretProtector secrets,
@@ -57,14 +69,29 @@ public static class GitHubWebhook
                     break;
 
                 case "issue_comment" when payload is { Action: "created", Comment: { } comment, Issue: { PullRequest: not null } issue }
-                                          && comment.Body.Trim().StartsWith("/gander review", StringComparison.OrdinalIgnoreCase)
+                                          && comment.User?.Type != "Bot" && ParseCommand(comment.Body) is { } command
                                           && ReviewQueue.IsCollaborator(comment.AuthorAssociation):
                     if (await FindRepositoryAsync(db, payload) is { Enabled: true } target)
                     {
-                        var pull = await github.GetPullAsync(target, issue.Number, CancellationToken.None);
-                        await queue.EnqueueRequestedAsync(target, pull, ReviewTrigger.Command, false, null, comment.User?.Login, CancellationToken.None);
-                        try { await github.ReactToCommentAsync(target, comment.Id, "eyes", CancellationToken.None); }
-                        catch (GitHubException e) { log.LogWarning(e, "Could not react to the review command"); }
+                        var who = comment.User?.Login;
+                        switch (command)
+                        {
+                            case "review":
+                                var pull = await github.GetPullAsync(target, issue.Number, CancellationToken.None);
+                                await queue.EnqueueRequestedAsync(target, pull, ReviewTrigger.Command, false, null, who, CancellationToken.None);
+                                break;
+                            case "pause":
+                                await queue.SetPausedAsync(target, issue.Number, true, null, who, CancellationToken.None);
+                                break;
+                            case "resume":
+                                await queue.SetPausedAsync(target, issue.Number, false, await github.GetPullAsync(target, issue.Number, CancellationToken.None), who, CancellationToken.None);
+                                break;
+                            default:
+                                await github.CommentAsync(target, issue.Number, command is "help" or "" ? Help : $"Gander does not know that command.\n\n{Help}", CancellationToken.None);
+                                break;
+                        }
+                        try { await github.ReactToCommentAsync(target, comment.Id, command is "review" or "resume" ? "eyes" : "+1", CancellationToken.None); }
+                        catch (GitHubException e) { log.LogWarning(e, "Could not react to a command"); }
                     }
                     break;
             }
@@ -82,6 +109,13 @@ public static class GitHubWebhook
 
             return Results.Accepted();
         }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaxBody));
+    }
+
+    /// <returns>The word after "/gander", which may be empty, or null when the comment is not a command.</returns>
+    private static string? ParseCommand(string body)
+    {
+        var words = body.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return words.Length > 0 && words[0].Equals("/gander", StringComparison.OrdinalIgnoreCase) ? words.ElementAtOrDefault(1)?.ToLowerInvariant() ?? "" : null;
     }
 
     private static async Task<int?> FindPullAsync(GanderDb db, Repository repo, GhCheckEvent check) =>

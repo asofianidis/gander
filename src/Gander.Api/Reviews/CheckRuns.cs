@@ -86,6 +86,9 @@ public class CheckRuns(GanderDb db, GitHubClient github, IMemoryCache cache, ILo
     {
         var blocking = Blocking(repo, await OpenAsync(repo.Id, pull.Number, ct));
         var (conclusion, title) = blocking > 0 ? ("failure", $"{Count(blocking)} to fix or dismiss before merging") : ("neutral", reason);
+        // Anyone with access can pause, and that must not be a way around a required review.
+        if (blocking == 0 && repo.BlockOn is not null && await db.PullStates.AnyAsync(p => p.RepositoryId == repo.Id && p.PrNumber == pull.Number && p.Paused, ct))
+            (conclusion, title) = ("failure", "Reviews are paused, and this commit was not reviewed");
         await github.CreateCheckRunAsync(repo, pull.Head.Sha, pull.Number, null, ct, (conclusion, title, reason));
     }
 

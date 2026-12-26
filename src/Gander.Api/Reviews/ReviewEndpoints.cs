@@ -23,7 +23,7 @@ public record FindingStateRequest(FindingState State);
 public record ReviewDetail(
     ReviewListItem Review, string? Summary, string? Error, string? Warning, int Additions, int Deletions, int FilesReviewed, int FilesSkipped, List<SkippedFile> SkippedFiles,
     int? PromptId, string? PromptName, int? PromptVersion, ProviderKind? ProviderKind, long InputTokens, long OutputTokens,
-    int Attempts, DateTime? NextAttemptAt, DateTime? TextRemovedAt, string? RequestedBy, List<string> DroppedFindings, string? FallbackReason, List<FindingDto> Findings, List<FindingDto> EarlierFindings, List<ReviewListItem> OtherReviews);
+    int Attempts, DateTime? NextAttemptAt, DateTime? TextRemovedAt, string? RequestedBy, List<string> DroppedFindings, string? FallbackReason, bool Paused, List<FindingDto> Findings, List<FindingDto> EarlierFindings, List<ReviewListItem> OtherReviews);
 
 /// <param name="SpentThisMonthUsd">Ignored when saving.</param>
 public record SettingsDto(string? PublicUrl, bool PollingEnabled, int PollIntervalMinutes, double? MonthlyBudgetUsd, int? RetentionDays, double? SpentThisMonthUsd);
@@ -68,6 +68,7 @@ public static class ReviewEndpoints
                 .OrderByDescending(f => f.Severity).ThenBy(f => f.Path).Take(100).ToListAsync();
             return new ReviewDetail(item, r.Summary, r.Error, r.Warning, r.Additions, r.Deletions, r.FilesReviewed, r.FilesSkipped, SkippedFile.Parse(r.SkippedFiles),
                 r.PromptId, r.Prompt?.Name, r.PromptVersion, r.ProviderKind, r.InputTokens, r.OutputTokens, r.Attempts, r.NextAttemptAt, r.TextRemovedAt, r.RequestedBy, [.. r.DroppedFindings.Split('\n', StringSplitOptions.RemoveEmptyEntries)], r.FallbackReason,
+                await db.PullStates.AnyAsync(p => p.RepositoryId == r.RepositoryId && p.PrNumber == r.PrNumber && p.Paused),
                 r.Findings.OrderByDescending(f => f.Severity).ThenBy(f => f.Path).ThenBy(f => f.Line).Select(f => ToDto(f, r.PrUrl)).ToList(),
                 earlier.Select(f => ToDto(f, r.PrUrl)).ToList(),
                 samePull.Where(x => x.Id != id).ToList());

@@ -57,6 +57,7 @@ function Detail({ detail }: { detail: ReviewDetail }) {
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_17rem]">
         <div className="min-w-0 space-y-5">
           {detail.error && !detail.nextAttemptAt && <ErrorNote error={detail.error} />}
+          {detail.paused && <Card title="Paused"><p className="text-muted">New commits on this pull request are not reviewed. Comment <code className="font-mono">/gander resume</code> on GitHub to start again.</p></Card>}
           {detail.fallbackReason && <Card title="Using the backup AI provider"><p className="text-muted">{detail.fallbackReason}</p></Card>}
           {detail.warning && <Card title="Check the repository's settings"><p className="text-muted">{detail.warning}</p></Card>}
           {detail.nextAttemptAt

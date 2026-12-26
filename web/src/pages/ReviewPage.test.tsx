@@ -19,7 +19,7 @@ function show(review: Partial<ReviewItem>, detail: Partial<ReviewDetail> = {}, u
       startedAt: null, completedAt: null, findings: { critical: 0, major: 0, minor: 0, nit: 0 }, ...review,
     },
     summary: null, error: null, warning: null, additions: 1, deletions: 0, filesReviewed: 1, filesSkipped: 0, skippedFiles: [], promptId: null, promptName: null,
-    promptVersion: null, providerKind: null, inputTokens: 0, outputTokens: 0, attempts: 1, nextAttemptAt: null, textRemovedAt: null, requestedBy: null, droppedFindings: [], fallbackReason: null, findings: [], earlierFindings: [],
+    promptVersion: null, providerKind: null, inputTokens: 0, outputTokens: 0, attempts: 1, nextAttemptAt: null, textRemovedAt: null, requestedBy: null, droppedFindings: [], fallbackReason: null, paused: false, findings: [], earlierFindings: [],
     otherReviews: [], ...detail,
   }
   return renderPage(<ReviewPage />, { user, path: '/reviews/1', route: '/reviews/:id', data: { '/reviews/1': full } })

@@ -208,6 +208,7 @@ export interface ReviewDetail {
   requestedBy: string | null
   droppedFindings: string[]
   fallbackReason: string | null
+  paused: boolean
   findings: Finding[]
   /** Still open from earlier reviews of the same pull request. */
   earlierFindings: Finding[]

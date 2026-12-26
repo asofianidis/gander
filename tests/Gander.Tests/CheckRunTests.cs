@@ -103,6 +103,63 @@ public class CheckRunTests
         return SendAsync(app, "pull_request", new { action = "synchronize", repository = app.GitHub.Repositories[0], pull_request = app.GitHub.Pulls[1] });
     }
 
+    private static Task SayAsync(GanderFactory app, string body, string association = "MEMBER", string type = "User") => SendAsync(app, "issue_comment", new
+    {
+        action = "created", repository = app.GitHub.Repositories[0], issue = new { number = 1, pull_request = new { } },
+        comment = new GhIssueComment(9, body, association, new GhAccount("dev", type, null)),
+    });
+
+    [Theory]
+    [InlineData(null, "neutral")]
+    [InlineData(Severity.Critical, "failure")]
+    public async Task A_paused_pull_request_waits_until_it_is_resumed(Severity? blockOn, string whilePaused)
+    {
+        await using var app = new GanderFactory();
+        await ReviewAsync(app, blockOn);
+        await SayAsync(app, "/gander pause", "NONE");
+        await SayAsync(app, "/gander pause");
+        Assert.Equal("+1", Assert.Single(app.GitHub.Reactions));
+        await PushAsync(app, "sha2");
+        Assert.Single(app.Ai.Requests);
+        Assert.Equal(("sha2", whilePaused), app.GitHub.Checks.Select(c => (c.Sha, c.Conclusion)).Last());
+
+        await SayAsync(app, "/Gander resume please");
+        Assert.Equal(2, app.Ai.Requests.Count);
+        Assert.Equal(("sha2", "success"), app.GitHub.Checks.Select(c => (c.Sha, c.Conclusion)).Last());
+        await SayAsync(app, "/gander resume"); // Nothing was missed this time.
+        Assert.Equal(2, app.Ai.Requests.Count);
+        await PushAsync(app, "sha3");
+        Assert.Equal(3, app.Ai.Requests.Count);
+    }
+
+    [Fact]
+    public async Task A_paused_pull_request_can_still_be_reviewed_on_request()
+    {
+        await using var app = new GanderFactory();
+        await ReviewAsync(app);
+        await SayAsync(app, "/gander pause");
+        await SayAsync(app, "/gander review");
+        Assert.Equal(2, app.Ai.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("/gander", "MEMBER", "User", true)]
+    [InlineData("/gander help", "MEMBER", "User", true)]
+    [InlineData("/gander reveiw", "MEMBER", "User", true)]
+    [InlineData("/gander help", "NONE", "User", false)]
+    [InlineData("/gander help", "MEMBER", "Bot", false)]
+    [InlineData("/ganders help", "MEMBER", "User", false)]
+    [InlineData("Try /gander help", "MEMBER", "User", false)]
+    public async Task Help_answers_collaborators_only(string body, string association, string type, bool answered)
+    {
+        await using var app = new GanderFactory();
+        await app.CreateReadyAsync();
+        await SayAsync(app, body, association, type);
+        Assert.Equal(answered ? 1 : 0, app.GitHub.Conversation.Count(c => c.Contains("`/gander resume`")));
+        Assert.Equal(body.EndsWith("reveiw"), app.GitHub.Conversation.Any(c => c.StartsWith("Gander does not know")));
+        Assert.Empty(app.Ai.Requests);
+    }
+
     [Theory]
     [InlineData("Bot", "MEMBER", "Pull requests from bots are not reviewed")]
     [InlineData("User", "NONE", "Pull requests from outside contributors are not reviewed")]

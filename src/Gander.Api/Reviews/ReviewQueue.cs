@@ -30,6 +30,8 @@ public class ReviewQueue(GanderDb db, ReviewSignal signal, RunningReviews runnin
         if (pull.User?.Type == "Bot" && !repo.ReviewBots) return await SkipAsync("Pull requests from bots are not reviewed");
         if (repo.CollaboratorsOnly && !IsCollaborator(pull.AuthorAssociation)) return await SkipAsync("Pull requests from outside contributors are not reviewed");
 
+        if (await db.PullStates.AnyAsync(p => p.RepositoryId == repo.Id && p.PrNumber == pull.Number && p.Paused, ct)) return await SkipAsync("Reviews are paused");
+
         await Lock.WaitAsync(ct);
         try
         {
@@ -59,6 +61,25 @@ public class ReviewQueue(GanderDb db, ReviewSignal signal, RunningReviews runnin
     {
         await Lock.WaitAsync(ct);
         try { return await AddAsync(repo, pull, trigger, dryRun, promptId, ct, requestedBy); }
+        finally { Lock.Release(); }
+    }
+
+    /// <summary>Stops or restarts automatic reviews of one pull request. Restarting reviews what was missed.</summary>
+    public async Task SetPausedAsync(Repository repo, int number, bool paused, GhPull? current, string? requestedBy, CancellationToken ct)
+    {
+        await Lock.WaitAsync(ct);
+        try
+        {
+            var state = await db.PullStates.SingleOrDefaultAsync(p => p.RepositoryId == repo.Id && p.PrNumber == number, ct);
+            if (state is null) db.PullStates.Add(state = new PullState { RepositoryId = repo.Id, PrNumber = number });
+            state.Paused = paused;
+            await db.SaveChangesAsync(ct);
+
+            if (paused || current is not { State: "open" } || (current.Draft && !repo.ReviewDrafts)) return;
+            if (await db.Reviews.AnyAsync(r => r.RepositoryId == repo.Id && r.PrNumber == number && !r.DryRun && r.HeadSha == current.Head.Sha
+                && (r.Status == ReviewStatus.Completed || r.Status == ReviewStatus.Queued || r.Status == ReviewStatus.Running), ct)) return;
+            await AddAsync(repo, current, ReviewTrigger.Push, false, null, ct, requestedBy);
+        }
         finally { Lock.Release(); }
     }
 

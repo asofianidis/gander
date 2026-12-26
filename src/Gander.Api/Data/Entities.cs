@@ -291,6 +291,18 @@ public class Review
     public List<Finding> Findings { get; set; } = [];
 }
 
+/// <summary>What is known about a pull request apart from its reviews. Only there when it differs from the usual.</summary>
+public class PullState
+{
+    public int Id { get; set; }
+    public int RepositoryId { get; set; }
+    public Repository Repository { get; set; } = null!;
+    public int PrNumber { get; set; }
+
+    /// <summary>Somebody asked for no more automatic reviews of it.</summary>
+    public bool Paused { get; set; }
+}
+
 public class Finding
 {
     public int Id { get; set; }

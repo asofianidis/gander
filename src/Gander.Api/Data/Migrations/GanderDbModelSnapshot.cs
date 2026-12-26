@@ -391,6 +391,29 @@ namespace Gander.Api.Data.Migrations
                     b.ToTable("PromptVersions");
                 });
 
+            modelBuilder.Entity("Gander.Api.Data.PullState", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Paused")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PrNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RepositoryId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RepositoryId", "PrNumber")
+                        .IsUnique();
+
+                    b.ToTable("PullStates");
+                });
+
             modelBuilder.Entity("Gander.Api.Data.Repository", b =>
                 {
                     b.Property<int>("Id")
@@ -780,6 +803,17 @@ namespace Gander.Api.Data.Migrations
                         .HasForeignKey("PromptId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Gander.Api.Data.PullState", b =>
+                {
+                    b.HasOne("Gander.Api.Data.Repository", "Repository")
+                        .WithMany()
+                        .HasForeignKey("RepositoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Repository");
                 });
 
             modelBuilder.Entity("Gander.Api.Data.Repository", b =>
