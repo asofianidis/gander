@@ -23,6 +23,15 @@ export function RepositoriesPage() {
     onSettled: () => client.invalidateQueries({ queryKey: ['repositories'] }),
   })
 
+  const [selected, setSelected] = useState<number[]>([])
+  const bulk = useMutation({
+    mutationFn: (change: { enabled?: boolean; useDefaults?: boolean }) => api.post('/repositories/bulk', { ids: selected, enabled: null, useDefaults: false, ...change }),
+    onSuccess: () => {
+      setSelected([])
+      return client.invalidateQueries({ queryKey: ['repositories'] })
+    },
+  })
+
   return (
     <>
       <PageHeader
@@ -31,11 +40,12 @@ export function RepositoriesPage() {
         actions={isAdmin && github.data?.app && (
           <>
             <Button pending={sync.isPending} onClick={() => sync.mutate()}>{!sync.isPending && <RefreshCw className="size-4" aria-hidden />}Sync</Button>
+            <ButtonLink to="/repositories/defaults">Defaults</ButtonLink>
             <a href={github.data.app.installUrl} className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3.5 font-medium hover:bg-sunken">Manage access</a>
           </>
         )}
       />
-      <div className="mb-4 empty:hidden"><ErrorNote error={sync.error ?? toggle.error} /></div>
+      <div className="mb-4 empty:hidden"><ErrorNote error={sync.error ?? toggle.error ?? bulk.error} /></div>
       <Loaded query={repositories}>
         {(all) => {
           if (all.length === 0)
@@ -49,13 +59,40 @@ export function RepositoriesPage() {
           const shown = all
             .filter((r) => r.fullName.toLowerCase().includes(search.toLowerCase()) && (r.accessible || r.reviewCount > 0))
             .toSorted((a, b) => Number(b.settings.enabled) - Number(a.settings.enabled))
+          const selectable = shown.filter((r) => r.accessible).map((r) => r.id)
           return (
             <>
-              <Input type="search" aria-label="Search repositories" placeholder="Search" className="mb-4 !w-64" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <div className="mb-4 flex flex-wrap items-center gap-2">
+                <Input type="search" aria-label="Search repositories" placeholder="Search" className="!w-64" value={search} onChange={(e) => setSearch(e.target.value)} />
+                {isAdmin && selectable.length > 0 && (
+                  <label className="flex cursor-pointer items-center gap-2 px-2">
+                    <input type="checkbox" className="accent-ink" checked={selectable.every((id) => selected.includes(id))} onChange={(e) => setSelected(e.target.checked ? selectable : [])} />
+                    Select all shown
+                  </label>
+                )}
+                {selected.length > 0 && (
+                  <>
+                    <span className="text-muted">{selected.length} selected</span>
+                    <Button pending={bulk.isPending} onClick={() => bulk.mutate({ enabled: true })}>Turn on</Button>
+                    <Button pending={bulk.isPending} onClick={() => bulk.mutate({ enabled: false })}>Turn off</Button>
+                    <Button pending={bulk.isPending} onClick={() => confirm('Replace the settings of these repositories with the defaults? Whether they are reviewed stays the same.') && bulk.mutate({ useDefaults: true })}>Apply defaults</Button>
+                  </>
+                )}
+              </div>
               <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
                 {shown.length === 0 && <li><EmptyState title="No matching repositories" /></li>}
                 {shown.map((repo) => (
                   <li key={repo.id} className="flex items-center gap-4 pl-4 hover:bg-sunken">
+                    {isAdmin && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${repo.fullName}`}
+                        className="accent-ink"
+                        disabled={!repo.accessible}
+                        checked={selected.includes(repo.id)}
+                        onChange={(e) => setSelected(e.target.checked ? [...selected, repo.id] : selected.filter((id) => id !== repo.id))}
+                      />
+                    )}
                     <Toggle
                       label={`Review ${repo.fullName}`}
                       hideLabel

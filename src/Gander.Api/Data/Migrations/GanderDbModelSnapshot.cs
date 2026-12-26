@@ -295,6 +295,9 @@ namespace Gander.Api.Data.Migrations
                     b.Property<string>("PublicUrl")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("RepositoryDefaults")
+                        .HasColumnType("TEXT");
+
                     b.Property<int?>("RetentionDays")
                         .HasColumnType("INTEGER");
 

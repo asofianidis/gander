@@ -47,6 +47,7 @@ public class GitHubConnection(GanderDb db, GitHubClient github, SecretProtector 
         try
         {
             var webhookActive = await db.GitHubApps.AnyAsync(a => a.WebhookActive, ct);
+            var defaults = await RepositoryDefaults.GetAsync(db, ct);
             var remote = await github.ListInstallationsAsync(ct);
             var local = await db.Installations.Include(i => i.Repositories).ToListAsync(ct);
             var repositories = await db.Repositories.ToDictionaryAsync(r => r.GitHubId, ct);
@@ -79,12 +80,9 @@ public class GitHubConnection(GanderDb db, GitHubClient github, SecretProtector 
                 {
                     if (!repositories.TryGetValue(repo.Id, out var entity))
                     {
-                        entity = new Repository
-                        {
-                            GitHubId = repo.Id, FullName = repo.FullName,
-                            // Anyone can open a pull request on a public repository, and each review costs money.
-                            CollaboratorsOnly = !repo.Private,
-                        };
+                        entity = new Repository { GitHubId = repo.Id, FullName = repo.FullName };
+                        // Anyone can open a pull request on a public repository, and each review costs money.
+                        (defaults with { CollaboratorsOnly = defaults.CollaboratorsOnly || !repo.Private }).ApplyTo(entity);
                         repositories[repo.Id] = entity;
                         db.Repositories.Add(entity);
                     }

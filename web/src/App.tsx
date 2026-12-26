@@ -14,7 +14,7 @@ import { NewPromptPage, PromptPage } from './pages/PromptPage'
 import { PromptsPage } from './pages/PromptsPage'
 import { ProvidersPage } from './pages/ProvidersPage'
 import { RepositoriesPage } from './pages/RepositoriesPage'
-import { RepositoryPage } from './pages/RepositoryPage'
+import { RepositoryDefaultsPage, RepositoryPage } from './pages/RepositoryPage'
 import { ReviewPage } from './pages/ReviewPage'
 import { ReviewsPage } from './pages/ReviewsPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -34,6 +34,7 @@ export function App() {
                 <Route path="/reviews" element={<ReviewsPage />} />
                 <Route path="/reviews/:id" element={<ReviewPage />} />
                 <Route path="/repositories" element={<RepositoriesPage />} />
+                <Route path="/repositories/defaults" element={<RepositoryDefaultsPage />} />
                 <Route path="/repositories/:id" element={<RepositoryPage />} />
                 <Route path="/prompts" element={<PromptsPage />} />
                 <Route path="/prompts/new" element={<NewPromptPage />} />

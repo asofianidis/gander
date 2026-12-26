@@ -46,6 +46,9 @@ public class InstanceSettings
     /// <summary>Null means no limit.</summary>
     public double? MonthlyBudgetUsd { get; set; }
 
+    /// <summary>What new repositories start out with, as JSON. Null uses the built-in values.</summary>
+    public string? RepositoryDefaults { get; set; }
+
     /// <summary>Days before the text of a review is removed. Null keeps it.</summary>
     public int? RetentionDays { get; set; }
 
