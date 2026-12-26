@@ -150,7 +150,7 @@ function Polling({ settings }: { settings: Settings }) {
   return (
     <Card title="Checking for pull requests">
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
-        <Toggle label="Check on a schedule" hint="Needed when GitHub cannot reach this instance. Otherwise GitHub sends events as they happen." checked={form.pollingEnabled} disabled={!isAdmin} onChange={(pollingEnabled) => set({ pollingEnabled })} />
+        <Toggle label="Check on a schedule" hint="Needed when GitHub cannot reach this instance. Otherwise GitHub sends events as they happen, and Gander looks for missed ones every hour." checked={form.pollingEnabled} disabled={!isAdmin} onChange={(pollingEnabled) => set({ pollingEnabled })} />
         {form.pollingEnabled && (
           <Field label="Minutes between checks">
             <Input type="number" min={1} max={1440} required disabled={!isAdmin} className="!w-28" value={form.pollIntervalMinutes} onChange={(e) => set({ pollIntervalMinutes: e.target.valueAsNumber })} />

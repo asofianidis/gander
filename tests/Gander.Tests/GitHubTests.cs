@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Gander.Api.GitHub;
+using Gander.Api.Reviews;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 
@@ -99,5 +100,17 @@ public class GitHubTests
         var stored = await app.WithDbAsync(db => db.GitHubApps.SingleAsync());
         Assert.DoesNotContain("PRIVATE KEY", stored.EncryptedPrivateKey);
         Assert.NotEqual(FakeGitHub.WebhookSecret, stored.EncryptedWebhookSecret);
+    }
+
+    [Fact]
+    public async Task Missed_webhooks_are_made_up_for_every_hour()
+    {
+        await using var app = new GanderFactory();
+        var admin = await app.CreateAdminAsync();
+        Assert.Null(await app.WithDbAsync(db => PullRequestPoller.IntervalAsync(db, default)));
+        await app.ConnectGitHubAsync(admin);
+        Assert.Equal(TimeSpan.FromHours(1), await app.WithDbAsync(db => PullRequestPoller.IntervalAsync(db, default)));
+        (await admin.PutAsJsonAsync("/api/settings", new { pollingEnabled = true, pollIntervalMinutes = 7 })).EnsureSuccessStatusCode();
+        Assert.Equal(TimeSpan.FromMinutes(7), await app.WithDbAsync(db => PullRequestPoller.IntervalAsync(db, default)));
     }
 }
