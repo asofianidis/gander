@@ -124,6 +124,8 @@ Gander can post to a Slack or Microsoft Teams channel about critical findings, r
 
 Add people in Settings. Admins can change everything. Members can only look, unless you let them run reviews, and you can limit them to some repositories.
 
+**Activity**, in Settings, shows admins who changed what over the last year. Each review also names whoever asked for it.
+
 ### Single sign-on
 
 Gander can sign people in through any OpenID Connect provider, such as Google, Okta, Entra ID or Keycloak. Register `https://YOUR-HOST/api/auth/oidc/callback` as the redirect URL there, then set:

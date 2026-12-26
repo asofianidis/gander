@@ -51,7 +51,7 @@ public static class RepositoryEndpoints
             repo.IgnorePaths = req.IgnorePaths?.Trim() ?? "";
             await db.SaveChangesAsync();
             return await Project(db, db.Repositories.Where(r => r.Id == id)).SingleAsync();
-        });
+        }).WithMetadata(new Audited("Changed the settings of {0}", (db, id) => db.Repositories.Where(r => r.Id == id).Select(r => r.FullName)));
     }
 
     private static IQueryable<RepositoryDto> Project(GanderDb db, IQueryable<Repository> repositories) => repositories.AsNoTracking().Select(r => new RepositoryDto(

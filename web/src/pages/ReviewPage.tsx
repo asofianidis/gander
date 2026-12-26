@@ -81,7 +81,7 @@ function Detail({ detail }: { detail: ReviewDetail }) {
             <dl className="space-y-3">
               <Fact label="Status"><ReviewBadges review={review} /></Fact>
               <Fact label="Risk">{review.risk ? capitalize(review.risk) : '–'}</Fact>
-              <Fact label="Trigger">{triggers[review.trigger]}</Fact>
+              <Fact label="Trigger">{triggers[review.trigger]}{detail.requestedBy && ` by ${detail.requestedBy}`}</Fact>
               <Fact label="Commit"><code className="font-mono">{review.headSha.slice(0, 7)}</code></Fact>
               <Fact label="Changes">{`+${formatNumber(detail.additions)} −${formatNumber(detail.deletions)}`}</Fact>
               <Fact label="Files">{`${detail.filesReviewed} reviewed${detail.filesSkipped ? `, ${detail.filesSkipped} skipped` : ''}`}</Fact>

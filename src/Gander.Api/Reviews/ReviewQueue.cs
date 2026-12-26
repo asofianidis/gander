@@ -55,10 +55,10 @@ public class ReviewQueue(GanderDb db, ReviewSignal signal, RunningReviews runnin
 
     /// <summary>Queues a review someone asked for, whatever the repository's settings.</summary>
     public async Task<Review> EnqueueRequestedAsync(
-        Repository repo, GhPull pull, ReviewTrigger trigger, bool dryRun, int? promptId, CancellationToken ct)
+        Repository repo, GhPull pull, ReviewTrigger trigger, bool dryRun, int? promptId, string? requestedBy, CancellationToken ct)
     {
         await Lock.WaitAsync(ct);
-        try { return await AddAsync(repo, pull, trigger, dryRun, promptId, ct); }
+        try { return await AddAsync(repo, pull, trigger, dryRun, promptId, ct, requestedBy); }
         finally { Lock.Release(); }
     }
 
@@ -83,7 +83,7 @@ public class ReviewQueue(GanderDb db, ReviewSignal signal, RunningReviews runnin
 
     public static bool IsCollaborator(string association) => association is "OWNER" or "MEMBER" or "COLLABORATOR";
 
-    private async Task<Review> AddAsync(Repository repo, GhPull pull, ReviewTrigger trigger, bool dryRun, int? promptId, CancellationToken ct)
+    private async Task<Review> AddAsync(Repository repo, GhPull pull, ReviewTrigger trigger, bool dryRun, int? promptId, CancellationToken ct, string? requestedBy = null)
     {
         if (!dryRun)
         {
@@ -93,6 +93,7 @@ public class ReviewQueue(GanderDb db, ReviewSignal signal, RunningReviews runnin
         }
 
         var review = Create(repo, pull, trigger, dryRun, promptId);
+        review.RequestedBy = requestedBy;
         db.Reviews.Add(review);
         await db.SaveChangesAsync(ct);
         if (!dryRun)

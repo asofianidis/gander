@@ -90,7 +90,7 @@ public static class ComparisonEndpoints
                     ?? throw new UserFacingException("Add an AI provider before running reviews.");
                 return new ComparedSetup(prompt.Id, provider.Id, providerId is null || string.IsNullOrWhiteSpace(model) ? provider.DefaultModel : model.Trim());
             }
-        }).WithMetadata(new ReviewersAllowed());
+        }).WithMetadata(new Audited("Started a comparison")).WithMetadata(new ReviewersAllowed());
     }
 
     /// <summary>Pairs up findings about the same place. Each is used once, so two on one line do not both match a single one.</summary>

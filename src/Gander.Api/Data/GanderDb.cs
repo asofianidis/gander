@@ -17,6 +17,7 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
     public DbSet<Review> Reviews => Set<Review>();
     public DbSet<Comparison> Comparisons => Set<Comparison>();
     public DbSet<Finding> Findings => Set<Finding>();
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<ThreadReply> ThreadReplies => Set<ThreadReply>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)

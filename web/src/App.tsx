@@ -5,6 +5,7 @@ import { Shell } from './components/Shell'
 import { ButtonLink, EmptyState, Loaded } from './components/ui'
 import { queries } from './lib/api'
 import { LoginPage, SetupPage } from './pages/AuthPage'
+import { ActivityPage } from './pages/ActivityPage'
 import { ComparisonPage } from './pages/ComparisonPage'
 import { ComparisonsPage, NewComparisonPage } from './pages/ComparisonsPage'
 import { GitHubPage } from './pages/GitHubPage'
@@ -43,6 +44,7 @@ export function App() {
                 <Route path="/providers" element={<ProvidersPage />} />
                 <Route path="/github" element={<GitHubPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/settings/activity" element={<ActivityPage />} />
                 <Route path="*" element={<EmptyState title="Page not found" action={<ButtonLink to="/">Go to overview</ButtonLink>} />} />
               </Routes>
             </Shell>

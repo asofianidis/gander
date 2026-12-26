@@ -109,11 +109,15 @@ public static class AuthEndpoints
 
     public static void MapUsers(this RouteGroupBuilder api)
     {
-        api.MapGet("/users", async (GanderDb db) =>
-            (await db.Users.Include(u => u.Repositories).OrderBy(u => u.CreatedAt).ToListAsync()).Select(UserDto.From));
+        api.MapGet("/users", async (GanderDb db, Access access, ClaimsPrincipal principal) =>
+        {
+            // Others' accounts and repositories are none of a member's business.
+            var (all, me) = (access.IsAdmin, principal.UserId());
+            return (await db.Users.Include(u => u.Repositories).Where(u => all || u.Id == me).OrderBy(u => u.CreatedAt).ToListAsync()).Select(UserDto.From);
+        });
 
         api.MapPost("/users", async (CreateUserRequest req, GanderDb db) =>
-            UserDto.From(await AddUserAsync(db, req.Email, req.Name, req.Password, req.Role)));
+            UserDto.From(await AddUserAsync(db, req.Email, req.Name, req.Password, req.Role))).WithMetadata(new Audited("Added a person"));
 
         api.MapPut("/users/{id:int}", async (int id, UpdateUserRequest req, GanderDb db, ClaimsPrincipal principal) =>
         {
@@ -125,7 +129,7 @@ public static class AuthEndpoints
             user.Repositories = await db.Repositories.Where(r => ids.Contains(r.Id)).ToListAsync();
             await db.SaveChangesAsync();
             return UserDto.From(user);
-        });
+        }).WithMetadata(new Audited("Changed what {0} may do", (db, id) => db.Users.Where(u => u.Id == id).Select(u => u.Email)));
 
         api.MapPost("/users/{id:int}/password", async (int id, SetPasswordRequest req, GanderDb db, ClaimsPrincipal principal) =>
         {
@@ -135,7 +139,7 @@ public static class AuthEndpoints
             SetPassword(user, req.Password);
             await db.SaveChangesAsync();
             return Results.NoContent();
-        });
+        }).WithMetadata(new Audited("Reset the password of {0}", (db, id) => db.Users.Where(u => u.Id == id).Select(u => u.Email)));
 
         api.MapDelete("/users/{id:int}", async (int id, GanderDb db, ClaimsPrincipal principal) =>
         {
@@ -144,7 +148,7 @@ public static class AuthEndpoints
             if (await db.Users.Where(u => u.Id == id).ExecuteDeleteAsync() == 0)
                 throw UserFacingException.NotFound("User");
             return Results.NoContent();
-        });
+        }).WithMetadata(new Audited("Removed {0}", (db, id) => db.Users.Where(u => u.Id == id).Select(u => u.Email)));
     }
 
     /// <summary>The way back in when no admin can sign in. Run on the server as "reset-password EMAIL".</summary>

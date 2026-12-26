@@ -1,3 +1,4 @@
+using Gander.Api.Auth;
 using Gander.Api.Data;
 using Gander.Api.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -40,7 +41,7 @@ public static class AlertEndpoints
             (s.AlertService, s.AlertOnCritical, s.AlertOnFailure, s.AlertOnBudget, s.AlertError) = (req.Service, req.OnCritical, req.OnFailure, req.OnBudget, null);
             await db.SaveChangesAsync();
             return Results.NoContent();
-        });
+        }).WithMetadata(new Audited("Changed alerts"));
 
         group.MapPost("/test", async (AlertSender alerts, CancellationToken ct) =>
         {

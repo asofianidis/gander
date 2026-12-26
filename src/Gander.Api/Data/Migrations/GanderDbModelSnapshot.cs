@@ -64,6 +64,28 @@ namespace Gander.Api.Data.Migrations
                     b.ToTable("Providers");
                 });
 
+            modelBuilder.Entity("Gander.Api.Data.AuditEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("What")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Who")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("AuditEntries");
+                });
+
             modelBuilder.Entity("Gander.Api.Data.Comparison", b =>
                 {
                     b.Property<int>("Id")
@@ -560,6 +582,9 @@ namespace Gander.Api.Data.Migrations
                     b.Property<int>("RepositoryId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("RequestedBy")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("RequestedModel")
                         .HasColumnType("TEXT");
 
@@ -791,7 +816,7 @@ namespace Gander.Api.Data.Migrations
             modelBuilder.Entity("Gander.Api.Data.ThreadReply", b =>
                 {
                     b.HasOne("Gander.Api.Data.Finding", "Finding")
-                        .WithMany()
+                        .WithMany("Replies")
                         .HasForeignKey("FindingId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -817,6 +842,11 @@ namespace Gander.Api.Data.Migrations
             modelBuilder.Entity("Gander.Api.Data.Comparison", b =>
                 {
                     b.Navigation("Reviews");
+                });
+
+            modelBuilder.Entity("Gander.Api.Data.Finding", b =>
+                {
+                    b.Navigation("Replies");
                 });
 
             modelBuilder.Entity("Gander.Api.Data.Installation", b =>

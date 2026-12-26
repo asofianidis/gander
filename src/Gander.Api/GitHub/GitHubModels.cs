@@ -38,7 +38,7 @@ public record GhIssue(int Number, System.Text.Json.JsonElement? PullRequest);
 public record GhIssueComment(long Id, string Body, string AuthorAssociation, GhAccount? User, long? InReplyToId = null);
 public record GhWebhookPayload(
     string? Action, GhRepository? Repository, GhPull? PullRequest, GhIssue? Issue, GhIssueComment? Comment,
-    GhCheckEvent? CheckRun = null, GhCheckEvent? CheckSuite = null, GhMergeGroup? MergeGroup = null);
+    GhCheckEvent? CheckRun = null, GhCheckEvent? CheckSuite = null, GhMergeGroup? MergeGroup = null, GhAccount? Sender = null);
 
 /// <param name="ExternalId">The pull request's number, on checks made by <see cref="GitHubClient.CreateCheckRunAsync"/>.</param>
 /// <param name="PullRequests">Empty for forks.</param>

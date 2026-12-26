@@ -213,6 +213,9 @@ public class Review
     public string SkippedFiles { get; set; } = "";
 
     public ReviewTrigger Trigger { get; set; }
+
+    /// <summary>Who asked for it: a name here, or a login on GitHub. Null when it started by itself.</summary>
+    public string? RequestedBy { get; set; }
     public ReviewStatus Status { get; set; }
 
     /// <summary>Runs the model but posts nothing to GitHub. Used to try out prompts.</summary>
@@ -303,6 +306,17 @@ public class ThreadReply
     public bool Done { get; set; }
     public string? Error { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Something an admin or reviewer changed.</summary>
+public class AuditEntry
+{
+    public int Id { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+
+    /// <summary>The email they had then, which outlives the account.</summary>
+    public required string Who { get; set; }
+    public required string What { get; set; }
 }
 
 /// <summary>Two prompts or models run on the same pull requests.</summary>
