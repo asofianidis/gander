@@ -167,7 +167,7 @@ Gander can sign people in through any OpenID Connect provider, such as Google, O
 | `GANDER_OIDC__ALLOWEDDOMAINS` | Email domains, separated by commas, whose people get a read-only account on first sign-in. Without it, an admin has to add them |
 | `GANDER_OIDC__TRUSTEMAIL` | Set to `true` if your provider does not say whether emails are verified, as with Entra ID. Only do this if people cannot choose their own address there |
 
-People are matched to accounts by email. Password sign-in keeps working.
+People are matched to accounts by email. Password sign-in keeps working, unless you set `GANDER_OIDC__DISABLEPASSWORDS` to `true`. Try single sign-on first. If it ever breaks, remove the variable and restart to get back in with a password.
 
 ### Locked out
 

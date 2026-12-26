@@ -29,17 +29,21 @@ function AuthLayout({ title, intro, children }: { title: string; intro?: string;
   )
 }
 
-export function LoginPage({ singleSignOn }: { singleSignOn: string | null }) {
+export function LoginPage({ singleSignOn, passwords }: { singleSignOn: string | null; passwords: boolean }) {
   const [params] = useSearchParams()
   const { mutation, onSubmit } = useAuthForm('/auth/login')
   return (
     <AuthLayout title="Sign in">
-      <form onSubmit={onSubmit} className="space-y-4">
-        <Field label="Email"><Input name="email" type="email" autoComplete="username" required autoFocus /></Field>
-        <Field label="Password"><Input name="password" type="password" autoComplete="current-password" required /></Field>
-        <ErrorNote error={mutation.error ?? params.get('error')} />
-        <Button type="submit" variant="primary" pending={mutation.isPending} className="w-full">Sign in</Button>
-      </form>
+      {passwords ? (
+        <form onSubmit={onSubmit} className="space-y-4">
+          <Field label="Email"><Input name="email" type="email" autoComplete="username" required autoFocus /></Field>
+          <Field label="Password"><Input name="password" type="password" autoComplete="current-password" required /></Field>
+          <ErrorNote error={mutation.error ?? params.get('error')} />
+          <Button type="submit" variant="primary" pending={mutation.isPending} className="w-full">Sign in</Button>
+        </form>
+      ) : (
+        <ErrorNote error={params.get('error')} />
+      )}
       {singleSignOn && (
         <a href="/api/auth/oidc" className="mt-4 flex h-9 items-center justify-center rounded-md border border-line-strong bg-surface font-medium hover:bg-sunken">
           Continue with {singleSignOn}

@@ -23,9 +23,9 @@ export function App() {
   const auth = useQuery(queries.auth)
   return (
     <Loaded query={auth}>
-      {({ user, needsSetup, setupTokenRequired, singleSignOn }) => {
+      {({ user, needsSetup, setupTokenRequired, singleSignOn, passwords }) => {
         if (needsSetup) return <SetupPage tokenRequired={setupTokenRequired} />
-        if (!user) return <LoginPage singleSignOn={singleSignOn} />
+        if (!user) return <LoginPage singleSignOn={singleSignOn} passwords={passwords} />
         return (
           <SessionContext value={user}>
             <Shell>
