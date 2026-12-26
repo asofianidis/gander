@@ -32,6 +32,35 @@ Open http://localhost:8080 and create the admin account. The checklist on the ov
 
 On a public server, set `GANDER_SETUPTOKEN` before the first start so nobody else can create the admin account.
 
+### Server requirements
+
+| | Recommended minimum | On AWS EC2 |
+| --- | --- | --- |
+| CPU | 2 vCPUs, arm64 or x86-64 | `t4g.small` (arm64) or `t3.small` (x86-64) |
+| Memory | 2 GB, plus 2 GB of swap | 2 GB in both. The script below adds the swap |
+| Disk | 20 GB | `gp3` volume |
+| System | 64-bit Linux with Docker and Compose 2.24 or newer | Ubuntu 24.04 |
+
+The models run at your provider, so Gander itself is light: it uses about 250 MB of memory when idle. Most of the memory is for building the image. Go up to 4 GB (`t4g.medium`) if you raise `GANDER_MAXCONCURRENTREVIEWS` well above 2 or run other things on the server.
+
+The server needs outbound HTTPS to GitHub and your model provider. Inbound, it only needs port 443 (and 80 for certificates), and only if you want a [public address](#does-it-need-a-public-address).
+
+### Launch on AWS EC2
+
+This script creates an instance with the specs above, connects over SSH, and installs and starts Gander. Run it on your own computer, from a clone of this repository. It needs [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), signed in to your account.
+
+```bash
+scripts/launch-ec2.sh                              # Private, reached through an SSH tunnel
+scripts/launch-ec2.sh --domain gander.example.com  # Public, with HTTPS
+```
+
+It shows what it will create and asks before it starts, because AWS charges for it. At the end it prints how to open Gander, the setup token for the first admin account, and the commands to delete everything again.
+
+- **Without a domain**, only SSH is open, and only to your current IP address. If that changes, update the security group. The server's own address changes when you stop and start the instance.
+- **With a domain**, the script reserves a fixed IP address and tells you which DNS record to add. [Caddy](https://caddyserver.com) gets the certificate.
+
+Gander is in `/opt/gander` on the server. Use `sudo` for the `git` and `docker compose` commands in this README. For Bedrock, you can attach an IAM role to the instance instead of using an access key. See `scripts/launch-ec2.sh --help` for the region, instance type and other options.
+
 ### Does it need a public address?
 
 No. With a public HTTPS address, GitHub notifies Gander and reviews start right away. On localhost or a private network, Gander checks for new pull requests every five minutes. It picks the right mode from the URL you enter when connecting GitHub, and you can change it in Settings.
