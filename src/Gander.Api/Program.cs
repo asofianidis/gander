@@ -1,0 +1,88 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using Gander.Api.Auth;
+using Gander.Api.Data;
+using Gander.Api.Infrastructure;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddEnvironmentVariables("GANDER_");
+
+var services = builder.Services;
+
+// Paths are resolved from the final configuration, so tests and environment variables can override them.
+static string DataDir(IServiceProvider sp)
+{
+    var env = sp.GetRequiredService<IHostEnvironment>();
+    var dir = Path.GetFullPath(sp.GetRequiredService<IConfiguration>()["DataDir"] ?? "data", env.ContentRootPath);
+    return Directory.CreateDirectory(dir).FullName;
+}
+
+services.AddDbContext<GanderDb>((sp, o) => o.UseSqlite($"Data Source={Path.Combine(DataDir(sp), "gander.db")}"));
+services.AddDataProtection().SetApplicationName("Gander");
+services.AddOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>()
+    .Configure<IServiceProvider>((o, sp) =>
+        o.XmlRepository = new Microsoft.AspNetCore.DataProtection.Repositories.FileSystemXmlRepository(
+            Directory.CreateDirectory(Path.Combine(DataDir(sp), "keys")), sp.GetRequiredService<ILoggerFactory>()));
+services.AddSingleton<SecretProtector>();
+
+services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false)));
+services.AddProblemDetails();
+services.AddExceptionHandler<UserFacingExceptionHandler>();
+
+services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
+{
+    o.Cookie.Name = "gander";
+    o.Cookie.HttpOnly = true;
+    // Lax, not Strict: the redirect back from GitHub must arrive signed in.
+    o.Cookie.SameSite = SameSiteMode.Lax;
+    o.ExpireTimeSpan = TimeSpan.FromDays(14);
+    o.Events.OnValidatePrincipal = AuthEndpoints.ValidateSessionAsync;
+    o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
+    o.Events.OnRedirectToAccessDenied = c => { c.Response.StatusCode = 403; return Task.CompletedTask; };
+});
+services.AddAuthorization();
+
+services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+});
+
+var app = builder.Build();
+await DatabaseInitializer.InitializeAsync(app.Services);
+
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+
+app.MapGet("/healthz", () => "ok");
+app.MapAuth();
+
+// Everything in this group needs a session, and every write needs an admin.
+var api = app.MapGroup("/api").RequireAuthorization().AddEndpointFilter(async (context, next) =>
+{
+    var http = context.HttpContext;
+    return HttpMethods.IsGet(http.Request.Method) || http.User.IsInRole(nameof(UserRole.Admin))
+        ? await next(context)
+        : Results.Problem("Only admins can make changes.", statusCode: 403);
+});
+api.MapUsers();
+
+app.Map("/api/{**path}", () => Results.NotFound());
+app.MapFallbackToFile("index.html");
+
+app.Run();
+
+public partial class Program;
