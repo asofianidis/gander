@@ -9,6 +9,7 @@ node_modules/
 dist/
 coverage/
 .data/
+backups/
 src/Gander.Api/wwwroot/
 *.db
 *.db-shm

@@ -95,7 +95,34 @@ To move to another server, make a backup, set up Gander there and restore it.
 
 ## Upgrades
 
-Make a backup first. Then:
+Run this on any computer that can reach the server over SSH, from a clone of this repository:
+
+```bash
+scripts/upgrade.sh --server ubuntu@gander.example.com --key ~/.ssh/YOUR_KEY
+```
+
+Or on the server itself, in the folder with `compose.yaml`:
+
+```bash
+scripts/upgrade.sh
+```
+
+It shows what is new and asks before it continues. Then it builds the new version while the old one keeps running, stops Gander, makes a backup, and starts the new version. If that does not start, it puts the old version and its data back, and `backups/last-failure.log` says what went wrong.
+
+| Option | Purpose |
+| --- | --- |
+| `--server USER@HOST` | The server to upgrade, or a name from your SSH settings |
+| `--key FILE` | Private key for SSH. By default, the one from your SSH settings |
+| `--dir DIR` | The folder with `compose.yaml`. By default, `/opt/gander` on a server |
+| `--yes` | Do not ask before upgrading |
+
+The computer needs `bash` and `ssh`. On Windows, use WSL or Git Bash. The server gets the code from GitHub, so changes on your computer are not sent to it.
+
+For a server made by the AWS script, the key is the `~/.ssh/gander-...` file on the computer that made it. The security group only lets in that computer's address, so to upgrade from somewhere else, allow that address on port 22 too.
+
+Backups go to the `backups` folder, which keeps the last 5 from upgrades. They are on the same disk as Gander, so they do not replace [your own backups](#backups).
+
+To upgrade by hand, make a backup first. Then:
 
 ```bash
 git pull

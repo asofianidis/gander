@@ -246,6 +246,7 @@ else
 fi
 echo "Setup token:  $token"
 echo "Connect:      $connect ubuntu@$ip"
+echo "Upgrade:      scripts/upgrade.sh --server ubuntu@$ip --key $key"
 echo "Files:        /opt/gander"
 echo
 echo "To delete everything, including Gander's data:"
