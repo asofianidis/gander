@@ -67,7 +67,7 @@ public static class ComparisonEndpoints
                 ?? throw UserFacingException.NotFound("Repository");
             var numbers = req.PrNumbers?.Distinct().ToList() ?? [];
             if (numbers.Count is 0 or > MaxPulls) throw new UserFacingException($"Choose 1 to {MaxPulls} pull requests.");
-            if (await budget.IsUsedUpAsync(ct)) throw new UserFacingException(SpendBudget.UsedUp);
+            if (await budget.UsedUpAsync(repo.Id, ct) is { } over) throw new UserFacingException(over);
             var (a, b) = (await ResolveAsync(req.A), await ResolveAsync(req.B));
             if (a == b) throw new UserFacingException("Both sides are the same. Change the prompt or the model on one of them.");
 

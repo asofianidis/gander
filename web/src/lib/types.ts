@@ -73,6 +73,7 @@ export interface RepositorySettings {
   replyToComments: boolean
   learnFromFeedback: boolean
   doubleCheck: boolean
+  monthlyBudgetUsd: number | null
 }
 
 export interface Repository {

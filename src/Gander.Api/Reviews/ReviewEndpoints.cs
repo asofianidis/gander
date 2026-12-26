@@ -79,7 +79,7 @@ public static class ReviewEndpoints
                 ?? throw UserFacingException.NotFound("Repository");
             if (req.PromptId is { } p && !await db.Prompts.AnyAsync(x => x.Id == p, ct)) throw UserFacingException.NotFound("Prompt");
             if (!await db.Providers.AnyAsync(ct)) throw new UserFacingException("Add an AI provider before running reviews.");
-            if (await budget.IsUsedUpAsync(ct)) throw new UserFacingException(SpendBudget.UsedUp);
+            if (await budget.UsedUpAsync(repo.Id, ct) is { } over) throw new UserFacingException(over);
 
             GhPull pull;
             try { pull = await github.GetPullAsync(repo, req.PrNumber, ct); }

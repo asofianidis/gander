@@ -145,7 +145,7 @@ For Bedrock, the IAM policy needs these actions:
 
 Spend is an estimate based on the prices in Settings. Anthropic list prices are filled in. Add your own for other providers, or the review shows no cost.
 
-Set a **monthly budget** in Settings to stop reviews when estimated spend reaches it. Models without a price do not count towards it.
+Set a **monthly budget** in Settings to stop reviews when estimated spend reaches it. A repository can have a smaller one of its own, so that a busy one does not use up everything. Models without a price do not count towards it.
 
 ## Alerts
 

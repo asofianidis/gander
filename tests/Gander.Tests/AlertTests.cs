@@ -107,7 +107,7 @@ public class AlertTests
         await WaitForAsync(channel, 0);
         await ReviewAsync(app, admin, 2);
         await WaitForAsync(channel, 1);
-        Assert.Contains("80% of Gander's monthly budget is used*\n$12.00 of $14.00", channel.Texts[0]);
+        Assert.Contains("Gander's monthly budget is 80% used*\n$12.00 of $14.00", channel.Texts[0]);
         await ReviewAsync(app, admin, 3);
         await WaitForAsync(channel, 2);
         Assert.Contains("budget is used up", channel.Texts[1]);
