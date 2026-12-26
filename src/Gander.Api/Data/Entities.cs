@@ -133,6 +133,9 @@ public class Repository
     /// <summary>Tells the model which kinds of findings people here rejected.</summary>
     public bool LearnFromFeedback { get; set; } = true;
 
+    /// <summary>Has the model try to disprove major and critical findings before they are posted.</summary>
+    public bool DoubleCheck { get; set; }
+
     /// <summary>Answers people who reply to a finding.</summary>
     public bool ReplyToComments { get; set; } = true;
 
@@ -240,6 +243,8 @@ public class Review
 
     /// <summary>Something that did not stop the review but should be fixed, such as an invalid configuration file.</summary>
     public string? Warning { get; set; }
+    /// <summary>Findings a second look showed to be wrong, one "path: title. reason" on each line.</summary>
+    public string DroppedFindings { get; set; } = "";
     public long? GitHubReviewId { get; set; }
     public long? CheckRunId { get; set; }
 

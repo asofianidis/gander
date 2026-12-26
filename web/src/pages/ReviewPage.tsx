@@ -73,6 +73,11 @@ function Detail({ detail }: { detail: ReviewDetail }) {
               {detail.earlierFindings.map((f) => <FindingCard key={f.id} finding={f} />)}
             </>
           )}
+          {detail.droppedFindings.length > 0 && (
+            <Card title="Left out after a second look" description="The model raised these, then showed they were wrong. They were not posted.">
+              <ul className="list-disc space-y-1.5 pl-5 text-muted">{detail.droppedFindings.map((d, i) => <li key={i} className="break-words">{d}</li>)}</ul>
+            </Card>
+          )}
           {detail.skippedFiles.length > 0 && <SkippedFiles files={detail.skippedFiles} />}
         </div>
 

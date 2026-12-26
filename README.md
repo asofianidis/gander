@@ -93,6 +93,8 @@ If GitHub or the model provider has a temporary problem, Gander tries again afte
 
 ![A review with three findings](docs/review.png)
 
+**Double-check serious findings**, in a repository's settings, has the model try to disprove its major and critical findings before posting them. The review page lists what it left out and why. It is off by default because it uses more tokens.
+
 ### Comparing prompts and models
 
 **Compare** runs two prompts or models on up to ten pull requests you pick, and shows side by side what each one found, how long it took and what it cost. Findings within a few lines of each other count as the same. Nothing is posted.

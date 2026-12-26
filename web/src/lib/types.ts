@@ -72,6 +72,7 @@ export interface RepositorySettings {
   blockOn: Severity | null
   replyToComments: boolean
   learnFromFeedback: boolean
+  doubleCheck: boolean
 }
 
 export interface Repository {
@@ -202,6 +203,7 @@ export interface ReviewDetail {
   textRemovedAt: string | null
   /** Who asked for it, here or on GitHub. */
   requestedBy: string | null
+  droppedFindings: string[]
   findings: Finding[]
   /** Still open from earlier reviews of the same pull request. */
   earlierFindings: Finding[]
