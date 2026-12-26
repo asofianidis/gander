@@ -1,0 +1,60 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+
+namespace Gander.Api.Data;
+
+public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
+{
+    public DbSet<User> Users => Set<User>();
+    public DbSet<InstanceSettings> Settings => Set<InstanceSettings>();
+    public DbSet<GitHubApp> GitHubApps => Set<GitHubApp>();
+    public DbSet<Installation> Installations => Set<Installation>();
+    public DbSet<Repository> Repositories => Set<Repository>();
+    public DbSet<Prompt> Prompts => Set<Prompt>();
+    public DbSet<PromptVersion> PromptVersions => Set<PromptVersion>();
+    public DbSet<AiProvider> Providers => Set<AiProvider>();
+    public DbSet<ModelPrice> ModelPrices => Set<ModelPrice>();
+    public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<Finding> Findings => Set<Finding>();
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder builder)
+    {
+        // SQLite has no date type, so values come back with an unspecified kind unless we restore it.
+        builder.Properties<DateTime>().HaveConversion<UtcConverter>();
+        builder.Properties<UserRole>().HaveConversion<string>();
+        builder.Properties<ProviderKind>().HaveConversion<string>();
+        builder.Properties<ReviewTrigger>().HaveConversion<string>();
+        builder.Properties<ReviewStatus>().HaveConversion<string>();
+        builder.Properties<RiskLevel>().HaveConversion<string>();
+        builder.Properties<FindingCategory>().HaveConversion<string>();
+        // Severity stays an integer because it is ordered.
+    }
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.Entity<User>().HasIndex(u => u.Email).IsUnique();
+        model.Entity<Installation>().HasIndex(i => i.GitHubId).IsUnique();
+        model.Entity<ModelPrice>().HasIndex(p => p.Model).IsUnique();
+        model.Entity<PromptVersion>().HasIndex(v => new { v.PromptId, v.Version }).IsUnique();
+
+        model.Entity<Repository>(e =>
+        {
+            e.HasIndex(r => r.GitHubId).IsUnique();
+            e.HasOne(r => r.Prompt).WithMany().OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(r => r.Provider).WithMany().OnDelete(DeleteBehavior.SetNull);
+        });
+
+        model.Entity<Review>(e =>
+        {
+            e.HasIndex(r => new { r.RepositoryId, r.PrNumber });
+            e.HasIndex(r => r.Status);
+            e.HasIndex(r => r.QueuedAt);
+            e.HasOne(r => r.Prompt).WithMany().OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(r => r.Provider).WithMany().OnDelete(DeleteBehavior.SetNull);
+        });
+    }
+
+    private sealed class UtcConverter() : ValueConverter<DateTime, DateTime>(
+        v => v.ToUniversalTime(),
+        v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+}
