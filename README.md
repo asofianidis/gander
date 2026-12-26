@@ -83,6 +83,22 @@ Set a **monthly budget** in Settings to stop reviews when estimated spend reache
 
 Add people in Settings. Admins can change everything. Members can only look, unless you let them run reviews, and you can limit them to some repositories.
 
+### Single sign-on
+
+Gander can sign people in through any OpenID Connect provider, such as Google, Okta, Entra ID or Keycloak. Register `https://YOUR-HOST/api/auth/oidc/callback` as the redirect URL there, then set:
+
+| Variable | Purpose |
+| --- | --- |
+| `GANDER_OIDC__AUTHORITY` | The provider's issuer URL, such as `https://accounts.google.com` |
+| `GANDER_OIDC__CLIENTID` and `GANDER_OIDC__CLIENTSECRET` | From the provider |
+| `GANDER_OIDC__NAME` | Shown on the sign-in button |
+| `GANDER_OIDC__ALLOWEDDOMAINS` | Email domains, separated by commas, whose people get a read-only account on first sign-in. Without it, an admin has to add them |
+| `GANDER_OIDC__TRUSTEMAIL` | Set to `true` if your provider does not say whether emails are verified, as with Entra ID. Only do this if people cannot choose their own address there |
+
+People are matched to accounts by email. Password sign-in keeps working.
+
+### Locked out
+
 If no admin can sign in, reset a password on the server:
 
 ```bash

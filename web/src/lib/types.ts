@@ -24,6 +24,8 @@ export interface User {
 export interface AuthStatus {
   needsSetup: boolean
   setupTokenRequired: boolean
+  /** What to call the sign-in provider, or null when there is none. */
+  singleSignOn: string | null
   user: User | null
 }
 
