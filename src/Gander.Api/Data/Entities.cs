@@ -4,6 +4,7 @@ public enum UserRole { Admin, Member }
 public enum ProviderKind { Anthropic, OpenAI, Bedrock }
 public enum ReviewTrigger { Opened, Push, Command, Manual }
 public enum ReviewStatus { Queued, Running, Completed, Failed, Superseded, Cancelled, Skipped }
+public enum FindingState { Open, Fixed, Dismissed }
 public enum RiskLevel { Low, Medium, High }
 
 /// <summary>Ordered from least to most severe so it can be compared against a threshold.</summary>
@@ -224,6 +225,10 @@ public class Finding
 
     /// <summary>Set when the finding was posted as an inline comment.</summary>
     public long? GitHubCommentId { get; set; }
+
+    public FindingState State { get; set; }
+    public DateTime? StateChangedAt { get; set; }
+    public string? FixedInSha { get; set; }
     public int ThumbsUp { get; set; }
     public int ThumbsDown { get; set; }
 }

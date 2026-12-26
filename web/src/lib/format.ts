@@ -39,6 +39,6 @@ export const plural = (n: number, noun: string) => `${formatNumber(n)} ${noun}${
 /** Relative change, or null when there is nothing to compare with. */
 export const change = (current: number, previous: number) => (previous === 0 ? null : (current - previous) / previous)
 
-export function helpfulRate(up: number, down: number) {
-  return up + down === 0 ? '–' : `${Math.round((up / (up + down)) * 100)}%`
-}
+export const percent = (part: number, whole: number) => (whole === 0 ? '–' : `${Math.round((part / whole) * 100)}%`)
+
+export const helpfulRate = (up: number, down: number) => percent(up, up + down)

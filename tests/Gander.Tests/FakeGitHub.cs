@@ -25,6 +25,10 @@ public class FakeGitHub
     /// <summary>Files changed between two commits, keyed "from...to". Anything else is answered as if history was rewritten.</summary>
     public ConcurrentDictionary<string, string[]> Comparisons { get; } = new();
 
+    /// <summary>New bodies of edited comments on code, by comment id.</summary>
+    public ConcurrentDictionary<long, string> Edits { get; } = new();
+    public ConcurrentQueue<string> ResolvedThreads { get; } = new();
+
     /// <summary>Comments in the conversation, as opposed to on a line of code.</summary>
     public ConcurrentQueue<string> Conversation { get; } = new();
 
@@ -103,6 +107,26 @@ public class FakeGitHub
                     default:
                         return hub.Pulls.TryGetValue(number, out var pull) ? Ok(pull) : Error(HttpStatusCode.NotFound, "Not Found");
                 }
+            }
+
+            if ((m = Regex.Match(path, @"/pulls/comments/(\d+)$")).Success && request.Method == HttpMethod.Patch)
+            {
+                hub.Edits[long.Parse(m.Groups[1].Value)] = (await request.Content!.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("body").GetString()!;
+                return Ok(new { id = 1 });
+            }
+            if (path == "/graphql")
+            {
+                var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+                if (body.GetProperty("query").GetString()!.StartsWith("mutation"))
+                {
+                    hub.ResolvedThreads.Enqueue(body.GetProperty("variables").GetProperty("id").GetString()!);
+                    return Ok(new { data = new { } });
+                }
+                var nodes = hub.Comments.Select(c => new { id = $"T{c.Id}", isResolved = false, comments = new { nodes = new[] { new { databaseId = c.Id } } } });
+                return new HttpResponseMessage
+                {
+                    Content = JsonContent.Create(new { data = new { repository = new { pullRequest = new { reviewThreads = new { pageInfo = new { hasNextPage = false, endCursor = "" }, nodes } } } } }),
+                };
             }
 
             if (Regex.IsMatch(path, @"/issues/\d+/comments$"))

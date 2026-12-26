@@ -112,6 +112,54 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
         await PageAsync<List<GhPostedComment>, GhPostedComment>($"repos/{repo.FullName}/pulls/{number}/comments",
             await TokenAsync(repo, ct), x => x, ct);
 
+    public async Task UpdateReviewCommentAsync(Repository repo, long commentId, string body, CancellationToken ct)
+    {
+        using var _ = await SendRawAsync(HttpMethod.Patch, $"repos/{repo.FullName}/pulls/comments/{commentId}", new { body }, await TokenAsync(repo, ct), null, ct);
+    }
+
+    /// <summary>Collapses the threads started by these comments. Only the GraphQL API can do this.</summary>
+    public async Task ResolveThreadsAsync(Repository repo, int number, IReadOnlySet<long> commentIds, CancellationToken ct)
+    {
+        const string query = """
+            query($owner: String!, $name: String!, $number: Int!, $after: String) {
+              repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100, after: $after) {
+                pageInfo { hasNextPage endCursor }
+                nodes { id isResolved comments(first: 1) { nodes { databaseId } } }
+              } } }
+            }
+            """;
+        var parts = repo.FullName.Split('/');
+        string? after = null;
+        do
+        {
+            var data = await GraphQlAsync(repo, query, new { owner = parts[0], name = parts[1], number, after }, ct);
+            var threads = data.GetProperty("repository").GetProperty("pullRequest").GetProperty("reviewThreads");
+            foreach (var thread in threads.GetProperty("nodes").EnumerateArray())
+            {
+                if (thread.GetProperty("isResolved").GetBoolean()) continue;
+                var first = thread.GetProperty("comments").GetProperty("nodes").EnumerateArray().FirstOrDefault();
+                if (first.ValueKind != JsonValueKind.Object || first.GetProperty("databaseId") is not { ValueKind: JsonValueKind.Number } id
+                    || !commentIds.Contains(id.GetInt64())) continue;
+                await GraphQlAsync(repo, "mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { id } } }",
+                    new { id = thread.GetProperty("id").GetString() }, ct);
+            }
+            var page = threads.GetProperty("pageInfo");
+            after = page.GetProperty("hasNextPage").GetBoolean() ? page.GetProperty("endCursor").GetString() : null;
+        } while (after is not null);
+    }
+
+    private async Task<JsonElement> GraphQlAsync(Repository repo, string query, object variables, CancellationToken ct)
+    {
+        // Enterprise Server has REST at /api/v3 and GraphQL at /api/graphql.
+        var url = _api.EndsWith("/v3") ? $"{_api[..^3]}/graphql" : $"{_api}/graphql";
+        using var response = await SendRawAsync(HttpMethod.Post, url, new { query, variables }, await TokenAsync(repo, ct), null, ct);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        // Failures arrive with a 200 status.
+        if (result.TryGetProperty("errors", out var errors) || !result.TryGetProperty("data", out var data))
+            throw new GitHubException(HttpStatusCode.UnprocessableEntity, $"GitHub returned an error: {(errors.ValueKind == JsonValueKind.Undefined ? "no data" : errors.GetRawText())}");
+        return data;
+    }
+
     public async Task ReactToCommentAsync(Repository repo, long commentId, string reaction, CancellationToken ct)
     {
         using var _ = await SendRawAsync(HttpMethod.Post, $"repos/{repo.FullName}/issues/comments/{commentId}/reactions",
@@ -183,7 +231,7 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
         const int maxAttempts = 3;
         for (var attempt = 1; ; attempt++)
         {
-            using var request = new HttpRequestMessage(method, $"{_api}/{path}");
+            using var request = new HttpRequestMessage(method, path.StartsWith("http") ? path : $"{_api}/{path}");
             request.Headers.Accept.ParseAdd(accept ?? "application/vnd.github+json");
             request.Headers.UserAgent.ParseAdd("gander");
             request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
