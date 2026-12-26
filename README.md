@@ -50,6 +50,8 @@ Gander keeps track of what it reported. When a later commit fixes a finding, its
 
 Each review also shows up as a check named **Gander** on the commit. By default it never fails. In a repository's settings you can make it fail while a serious finding is open, or if the review could not run, and then make the check required in GitHub's branch rules. Dismissing or fixing the finding clears it.
 
+Pull requests your settings leave out, such as ones from bots, get a neutral check so that a required check does not hold them up. Use **Re-run** on the check to ask for a review. For merge queues, a GitHub App connected with an earlier version also needs the permission **Merge queues: Read-only** and the **Merge group** event.
+
 If you connected GitHub with an earlier version of Gander, the GitHub page lists the access the app still needs.
 
 React to a comment with 👍 or 👎 to rate it. Gander reads reactions once an hour for two weeks.

@@ -8,6 +8,7 @@ public record GhAppCredentials(long Id, string Slug, string Name, GhAccount Owne
 public record GhInstallation(long Id, GhAccount Account, DateTime? SuspendedAt,
     Dictionary<string, string>? Permissions = null, List<string>? Events = null);
 public record GhCheckRun(long Id);
+public record GhCheckRunList(int TotalCount);
 public record GhRepository(long Id, string FullName, bool Private, string? DefaultBranch);
 public record GhInstallationRepositories(List<GhRepository> Repositories);
 public record GhToken(string Token, DateTime ExpiresAt);
@@ -36,4 +37,11 @@ public record GhPostedComment(long Id, string Body, GhReactions? Reactions, long
 public record GhIssue(int Number, System.Text.Json.JsonElement? PullRequest);
 public record GhIssueComment(long Id, string Body, string AuthorAssociation, GhAccount? User, long? InReplyToId = null);
 public record GhWebhookPayload(
-    string? Action, GhRepository? Repository, GhPull? PullRequest, GhIssue? Issue, GhIssueComment? Comment);
+    string? Action, GhRepository? Repository, GhPull? PullRequest, GhIssue? Issue, GhIssueComment? Comment,
+    GhCheckEvent? CheckRun = null, GhCheckEvent? CheckSuite = null, GhMergeGroup? MergeGroup = null);
+
+/// <param name="ExternalId">The pull request's number, on checks made by <see cref="GitHubClient.CreateCheckRunAsync"/>.</param>
+/// <param name="PullRequests">Empty for forks.</param>
+public record GhCheckEvent(string HeadSha, string? ExternalId = null, List<GhPullNumber>? PullRequests = null);
+public record GhPullNumber(int Number);
+public record GhMergeGroup(string HeadSha);

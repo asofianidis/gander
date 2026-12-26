@@ -55,6 +55,7 @@ services.AddScoped<FindingTracker>();
 services.AddScoped<CheckRuns>();
 services.AddScoped<ReviewRunner>();
 services.AddHostedService<ReviewWorker>();
+services.AddHostedService<CheckRunWorker>();
 services.AddSingleton<ReplySignal>();
 services.AddScoped<ReplyRunner>();
 services.AddHostedService<ReplyWorker>();

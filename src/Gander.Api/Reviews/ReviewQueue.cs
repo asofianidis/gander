@@ -16,7 +16,7 @@ public class ReviewSignal
 public record ComparedSetup(int PromptId, int ProviderId, string Model);
 
 /// <summary>Decides which pull requests get reviewed. The queue itself is the Reviews table, so it survives restarts.</summary>
-public class ReviewQueue(GanderDb db, ReviewSignal signal)
+public class ReviewQueue(GanderDb db, ReviewSignal signal, CheckRuns checks)
 {
     // GitHub can deliver the same webhook twice at once, and a poll can overlap with a webhook.
     private static readonly SemaphoreSlim Lock = new(1, 1);
@@ -25,9 +25,10 @@ public class ReviewQueue(GanderDb db, ReviewSignal signal)
     public async Task<Review?> EnqueueAutomaticAsync(Repository repo, GhPull pull, CancellationToken ct)
     {
         if (!repo.Enabled || pull.State != "open") return null;
+        // Drafts cannot be merged, and get their review when they are ready.
         if (pull.Draft && !repo.ReviewDrafts) return null;
-        if (pull.User?.Type == "Bot" && !repo.ReviewBots) return null;
-        if (repo.CollaboratorsOnly && !IsCollaborator(pull.AuthorAssociation)) return null;
+        if (pull.User?.Type == "Bot" && !repo.ReviewBots) return await SkipAsync("Pull requests from bots are not reviewed");
+        if (repo.CollaboratorsOnly && !IsCollaborator(pull.AuthorAssociation)) return await SkipAsync("Pull requests from outside contributors are not reviewed");
 
         await Lock.WaitAsync(ct);
         try
@@ -36,12 +37,19 @@ public class ReviewQueue(GanderDb db, ReviewSignal signal)
                 .Select(r => new { r.HeadSha, r.Status }).ToListAsync(ct);
             if (earlier.Any(r => r.HeadSha == pull.Head.Sha)) return null;
             // A failed review left nothing behind, so the pull request still needs its first one.
-            if (!repo.ReviewOnPush && earlier.Any(r => r.Status != ReviewStatus.Failed)) return null;
-            return await AddAsync(repo, pull, earlier.Count > 0 ? ReviewTrigger.Push : ReviewTrigger.Opened, false, null, ct);
+            if (repo.ReviewOnPush || earlier.All(r => r.Status == ReviewStatus.Failed))
+                return await AddAsync(repo, pull, earlier.Count > 0 ? ReviewTrigger.Push : ReviewTrigger.Opened, false, null, ct);
         }
         finally
         {
             Lock.Release();
+        }
+        return await SkipAsync("New commits are not reviewed");
+
+        async Task<Review?> SkipAsync(string reason)
+        {
+            await checks.SkipAsync(repo, pull, reason, ct);
+            return null;
         }
     }
 

@@ -71,12 +71,12 @@ public static class GitHubEndpoints
                 ["setup_url"] = $"{baseUrl}/api/github/installed",
                 ["setup_on_update"] = true,
                 ["public"] = false,
-                ["default_permissions"] = new { contents = "read", pull_requests = "write", checks = "write", issues = "read", metadata = "read" },
+                ["default_permissions"] = new { contents = "read", pull_requests = "write", checks = "write", issues = "read", metadata = "read", merge_queues = "read" },
             };
             if (reachable)
             {
                 manifest["hook_attributes"] = new { url = baseUrl + WebhookPath, active = true };
-                manifest["default_events"] = new[] { "pull_request", "pull_request_review_comment", "issue_comment", "repository" };
+                manifest["default_events"] = new[] { "pull_request", "pull_request_review_comment", "issue_comment", "repository", "merge_group" };
             }
 
             var state = StateProtector(protection).Protect($"{user.UserId()}:{(reachable ? 1 : 0)}", TimeSpan.FromHours(1));

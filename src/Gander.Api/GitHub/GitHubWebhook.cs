@@ -17,7 +17,7 @@ public static class GitHubWebhook
     public static void MapGitHubWebhook(this IEndpointRouteBuilder app)
     {
         app.MapPost(GitHubEndpoints.WebhookPath, async (HttpRequest request, GanderDb db, SecretProtector secrets,
-            GitHubConnection connection, ReviewQueue queue, GitHubClient github, ReplySignal replies, ILogger<GitHubClient> log) =>
+            GitHubConnection connection, ReviewQueue queue, GitHubClient github, ReplySignal replies, CheckRuns checks, ILogger<GitHubClient> log) =>
         {
             var gitHubApp = await db.GitHubApps.AsNoTracking().SingleOrDefaultAsync();
             if (gitHubApp?.EncryptedWebhookSecret is null) return Results.NotFound();
@@ -41,6 +41,19 @@ public static class GitHubWebhook
                                          && payload.PullRequest is not null:
                     if (await FindRepositoryAsync(db, payload) is { } repo)
                         await queue.EnqueueAutomaticAsync(repo, payload.PullRequest, CancellationToken.None);
+                    break;
+
+                // Somebody with write access pressed "Re-run" on GitHub.
+                case "check_run" or "check_suite" when payload.Action == "rerequested" && (payload.CheckRun ?? payload.CheckSuite) is { } check:
+                    if (await FindRepositoryAsync(db, payload) is { Enabled: true } checkedRepo && await FindPullAsync(db, checkedRepo, check) is { } number)
+                    {
+                        var pull = await github.GetPullAsync(checkedRepo, number, CancellationToken.None);
+                        if (pull.State == "open") await queue.EnqueueRequestedAsync(checkedRepo, pull, ReviewTrigger.Command, false, null, CancellationToken.None);
+                    }
+                    break;
+
+                case "merge_group" when payload is { Action: "checks_requested", MergeGroup: { } group }:
+                    if (await FindRepositoryAsync(db, payload) is { Enabled: true } queued) await checks.PassQueueAsync(queued, group.HeadSha, CancellationToken.None);
                     break;
 
                 case "issue_comment" when payload is { Action: "created", Comment: { } comment, Issue: { PullRequest: not null } issue }
@@ -70,6 +83,11 @@ public static class GitHubWebhook
             return Results.Accepted();
         }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaxBody));
     }
+
+    private static async Task<int?> FindPullAsync(GanderDb db, Repository repo, GhCheckEvent check) =>
+        int.TryParse(check.ExternalId, out var number) ? number
+        : check.PullRequests?.FirstOrDefault()?.Number
+            ?? await db.Reviews.Where(r => r.RepositoryId == repo.Id && r.HeadSha == check.HeadSha && !r.DryRun).Select(r => (int?)r.PrNumber).FirstOrDefaultAsync();
 
     private static Task<Repository?> FindRepositoryAsync(GanderDb db, GhWebhookPayload payload)
     {
