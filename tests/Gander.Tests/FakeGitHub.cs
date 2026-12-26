@@ -39,6 +39,8 @@ public class FakeGitHub
     /// <summary>Commit and conclusion of each check run, in order. Null while in progress.</summary>
     public List<(string Sha, string? Conclusion, string? Title)> Checks { get; } = [];
 
+    public bool ChecksDown { get; set; }
+
     public List<string> Events { get; } = ["pull_request", "issue_comment", "pull_request_review_comment"];
 
     /// <summary>What the installation may do. Without write access to checks, creating one is refused.</summary>
@@ -143,15 +145,20 @@ public class FakeGitHub
                 hub.Edits[long.Parse(m.Groups[1].Value)] = (await request.Content!.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("body").GetString()!;
                 return Ok(new { id = 1 });
             }
+            if ((m = Regex.Match(path, @"/commits/(\w+)/check-runs$")).Success)
+                lock (hub.Checks) return Ok(new GhCheckRunList(hub.Checks.Count(c => c.Sha == m.Groups[1].Value)));
             if ((m = Regex.Match(path, @"/check-runs(?:/(\d+))?$")).Success)
             {
+                if (hub.ChecksDown) return Error(HttpStatusCode.BadGateway, "Down");
                 if (hub.Permissions["checks"] != "write") return Error(HttpStatusCode.Forbidden, "Resource not accessible by integration");
                 var run = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
                 lock (hub.Checks)
                 {
                     if (request.Method == HttpMethod.Post)
                     {
-                        hub.Checks.Add((run.GetProperty("head_sha").GetString()!, null, null));
+                        var done = run.GetProperty("status").GetString() == "completed";
+                        hub.Checks.Add((run.GetProperty("head_sha").GetString()!, done ? run.GetProperty("conclusion").GetString() : null,
+                            done ? run.GetProperty("output").GetProperty("title").GetString() : null));
                         return Ok(new GhCheckRun(hub.Checks.Count));
                     }
                     var index = int.Parse(m.Groups[1].Value) - 1;

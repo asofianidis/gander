@@ -475,6 +475,9 @@ namespace Gander.Api.Data.Migrations
                     b.Property<int>("Attempts")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("CheckPending")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long?>("CheckRunId")
                         .HasColumnType("INTEGER");
 

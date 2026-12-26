@@ -240,6 +240,9 @@ public class Review
     public long? GitHubReviewId { get; set; }
     public long? CheckRunId { get; set; }
 
+    /// <summary>The review ended, but GitHub could not be told yet.</summary>
+    public bool CheckPending { get; set; }
+
     public long InputTokens { get; set; }
     public long OutputTokens { get; set; }
 

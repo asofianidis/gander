@@ -34,6 +34,7 @@ public class PullRequestPoller(IServiceScopeFactory scopes, ILogger<PullRequestP
         var db = services.GetRequiredService<GanderDb>();
         var github = services.GetRequiredService<GitHubClient>();
         var queue = services.GetRequiredService<ReviewQueue>();
+        var checks = services.GetRequiredService<CheckRuns>();
 
         var repositories = await db.Repositories.Include(r => r.Installation)
             .Where(r => r.Enabled && r.Installation != null && !r.Installation.Suspended).ToListAsync(ct);
@@ -47,6 +48,8 @@ public class PullRequestPoller(IServiceScopeFactory scopes, ILogger<PullRequestP
                     // Turning a repository on should not review everything that was already open.
                     if (pull.CreatedAt.ToUniversalTime() >= repo.EnabledAt || known.Contains(pull.Number))
                         await queue.EnqueueAutomaticAsync(repo, pull, ct);
+                    else if (!pull.Draft)
+                        await checks.SkipAsync(repo, pull, "Opened before Gander was turned on", ct);
                 }
             }
             catch (Exception e) when (!ct.IsCancellationRequested)

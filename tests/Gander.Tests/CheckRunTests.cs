@@ -3,7 +3,9 @@ using System.Text.Json;
 using Gander.Api.Ai;
 using Gander.Api.Data;
 using Gander.Api.GitHub;
+using Gander.Api.Reviews;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gander.Tests;
 
@@ -87,5 +89,82 @@ public class CheckRunTests
         Assert.Null(Assert.Single(app.GitHub.Checks).Conclusion);
         (await admin.PostAsync("/api/reviews/1/cancel", null)).EnsureSuccessStatusCode();
         Assert.Equal("cancelled", Assert.Single(app.GitHub.Checks).Conclusion);
+    }
+
+    private static async Task SendAsync(GanderFactory app, string name, object payload)
+    {
+        (await app.CreateClient().SendAsync(FakeGitHub.Webhook(name, payload))).EnsureSuccessStatusCode();
+        await FinishedAsync(app);
+    }
+
+    private static Task PushAsync(GanderFactory app, string sha, string type = "User", string association = "MEMBER")
+    {
+        app.GitHub.AddPull(1, sha, type: type, association: association);
+        return SendAsync(app, "pull_request", new { action = "synchronize", repository = app.GitHub.Repositories[0], pull_request = app.GitHub.Pulls[1] });
+    }
+
+    [Theory]
+    [InlineData("Bot", "MEMBER", "Pull requests from bots are not reviewed")]
+    [InlineData("User", "NONE", "Pull requests from outside contributors are not reviewed")]
+    public async Task Pull_requests_that_are_left_out_do_not_wait_for_a_check(string type, string association, string title)
+    {
+        await using var app = new GanderFactory();
+        await app.CreateReadyAsync(r => (r.BlockOn, r.CollaboratorsOnly) = (Severity.Major, true));
+        await PushAsync(app, "sha1", type, association);
+        await PushAsync(app, "sha1", type, association);
+        Assert.Equal(("sha1", "neutral", title), Assert.Single(app.GitHub.Checks));
+        Assert.Empty(app.Ai.Requests);
+    }
+
+    [Fact]
+    public async Task Commits_that_are_not_reviewed_keep_what_was_found_before()
+    {
+        await using var app = new GanderFactory();
+        app.Ai.Reply = _ => Task.FromResult(FakeAi.WithFinding(2));
+        var admin = await ReviewAsync(app, Severity.Major);
+        await app.WithDbAsync(db => db.Repositories.ExecuteUpdateAsync(s => s.SetProperty(r => r.ReviewOnPush, false)));
+        await PushAsync(app, "sha2");
+        Assert.Equal(("sha2", "failure", "1 finding to fix or dismiss before merging"), app.GitHub.Checks.Last());
+
+        (await admin.PutAsJsonAsync("/api/findings/1/state", new { state = "dismissed" })).EnsureSuccessStatusCode();
+        Assert.Equal(("sha2", "neutral"), (app.GitHub.Checks.Last().Sha, app.GitHub.Checks.Last().Conclusion));
+        Assert.Equal("success", app.GitHub.Checks[0].Conclusion);
+    }
+
+    [Theory]
+    [InlineData("check_run")]
+    [InlineData("check_suite")]
+    public async Task Running_the_check_again_asks_for_a_review(string kind)
+    {
+        await using var app = new GanderFactory();
+        await ReviewAsync(app);
+        var check = new { head_sha = "sha1", external_id = kind == "check_run" ? "1" : null, pull_requests = Array.Empty<object>() };
+        await SendAsync(app, kind, kind == "check_run"
+            ? new { action = "rerequested", repository = app.GitHub.Repositories[0], check_run = check }
+            : new { action = "rerequested", repository = app.GitHub.Repositories[0], check_suite = check });
+        Assert.Equal(2, (await app.DrainAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Merge_queues_are_let_through()
+    {
+        await using var app = new GanderFactory();
+        await app.CreateReadyAsync();
+        await SendAsync(app, "merge_group", new { action = "checks_requested", repository = app.GitHub.Repositories[0], merge_group = new { head_sha = "queued" } });
+        Assert.Equal(("queued", "success"), Assert.Single(app.GitHub.Checks.Select(c => (c.Sha, c.Conclusion))));
+    }
+
+    [Fact]
+    public async Task A_result_GitHub_missed_is_reported_later()
+    {
+        await using var app = new GanderFactory();
+        app.GitHub.ChecksDown = true;
+        await ReviewAsync(app);
+        for (var i = 0; i < 100 && !await app.WithDbAsync(db => db.Reviews.AnyAsync(r => r.CheckPending)); i++) await Task.Delay(50);
+        app.GitHub.ChecksDown = false;
+        await using var scope = app.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<CheckRuns>().FinishPendingAsync(CancellationToken.None);
+        Assert.Equal(("sha1", "success"), Assert.Single(app.GitHub.Checks.Select(c => (c.Sha, c.Conclusion))));
+        Assert.False(await app.WithDbAsync(db => db.Reviews.AnyAsync(r => r.CheckPending)));
     }
 }

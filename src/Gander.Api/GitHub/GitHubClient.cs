@@ -30,6 +30,7 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    private const string CheckName = "Gander";
     private readonly string _api = (config["GitHub:ApiUrl"] ?? "https://api.github.com").TrimEnd('/');
 
     public Task<GhAppCredentials> ConvertManifestAsync(string code, CancellationToken ct) =>
@@ -103,16 +104,31 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
     public async Task<GhCreatedReview> CreateReviewAsync(Repository repo, int number, GhCreateReview review, CancellationToken ct) =>
         await SendAsync<GhCreatedReview>(HttpMethod.Post, $"repos/{repo.FullName}/pulls/{number}/reviews", review, await TokenAsync(repo, ct), ct);
 
-    public async Task<long> CreateCheckRunAsync(Repository repo, string sha, string? detailsUrl, CancellationToken ct) =>
-        (await SendAsync<GhCheckRun>(HttpMethod.Post, $"repos/{repo.FullName}/check-runs",
-            new { name = "Gander", head_sha = sha, status = "in_progress", details_url = detailsUrl }, await TokenAsync(repo, ct), ct)).Id;
+    /// <param name="number">The pull request, so a request to run the check again can be traced back to it.</param>
+    /// <param name="result">Null leaves the check running.</param>
+    public async Task<long> CreateCheckRunAsync(Repository repo, string sha, int? number, string? detailsUrl, CancellationToken ct,
+        (string Conclusion, string Title, string Summary)? result = null) =>
+        (await SendAsync<GhCheckRun>(HttpMethod.Post, $"repos/{repo.FullName}/check-runs", new
+        {
+            name = CheckName,
+            head_sha = sha,
+            external_id = number?.ToString(),
+            details_url = detailsUrl,
+            status = result is null ? "in_progress" : "completed",
+            conclusion = result?.Conclusion,
+            output = result is { } r ? Output(r.Title, r.Summary) : null,
+        }, await TokenAsync(repo, ct), ct)).Id;
 
     public async Task CompleteCheckRunAsync(Repository repo, long id, string conclusion, string title, string summary, CancellationToken ct)
     {
         using var _ = await SendRawAsync(HttpMethod.Patch, $"repos/{repo.FullName}/check-runs/{id}",
-            new { status = "completed", conclusion, output = new { title, summary = summary.Length > 60_000 ? summary[..60_000] : summary } },
-            await TokenAsync(repo, ct), null, ct);
+            new { status = "completed", conclusion, output = Output(title, summary) }, await TokenAsync(repo, ct), null, ct);
     }
+
+    public async Task<bool> HasCheckRunAsync(Repository repo, string sha, CancellationToken ct) =>
+        (await SendAsync<GhCheckRunList>(HttpMethod.Get, $"repos/{repo.FullName}/commits/{sha}/check-runs?check_name={CheckName}", null, await TokenAsync(repo, ct), ct)).TotalCount > 0;
+
+    private static object Output(string title, string summary) => new { title, summary = summary.Length > 60_000 ? summary[..60_000] : summary };
 
     public async Task<List<GhPostedReview>> ListReviewsAsync(Repository repo, int number, CancellationToken ct) =>
         await PageAsync<List<GhPostedReview>, GhPostedReview>($"repos/{repo.FullName}/pulls/{number}/reviews", await TokenAsync(repo, ct), x => x, ct);
@@ -265,8 +281,8 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
             if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             if (body is not null) request.Content = JsonContent.Create(body, body.GetType(), options: Json);
 
-            // Only reads are retried: repeating a write could post the same review twice.
-            var canRetry = method == HttpMethod.Get && attempt < maxAttempts;
+            // Creating is not retried, because that could post the same review twice. Reading and editing can be repeated safely.
+            var canRetry = (method == HttpMethod.Get || method == HttpMethod.Patch) && attempt < maxAttempts;
             HttpResponseMessage response;
             try
             {
