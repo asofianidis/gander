@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type SubmitEvent, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useSession } from '../components/session'
 import { Badge, Button, ButtonLink, Card, ErrorNote, Field, Input, Loaded, PageHeader, Select, Textarea } from '../components/ui'
 import { api, queries } from '../lib/api'
@@ -50,7 +50,7 @@ function Connect() {
   if (!isAdmin) return <Card title="Not connected"><p className="text-muted">Ask an admin to connect GitHub.</p></Card>
   return (
     <>
-      <Card title="Connect GitHub" description="This creates a private GitHub App that you own. It can read code and comment on pull requests, only in the repositories you choose.">
+      <Card title="Connect GitHub" description="This creates a private GitHub App that you own. It can read code, comment on pull requests and report checks, only in the repositories you choose.">
         <form onSubmit={onSubmit} className="space-y-5">
           <Field label="Where should the app live?">
             <Select value={owner} onChange={(e) => setOwner(e.target.value)}>
@@ -83,7 +83,7 @@ function ManualForm() {
     connect.mutate({ appId: Number(form.get('appId')), privateKey: form.get('privateKey'), webhookSecret: form.get('webhookSecret') || null })
   }
   return (
-    <Card title="Use an existing app" description={`Give it read access to contents and issues, and write access to pull requests. For instant reviews, point its webhook at ${window.location.origin}/api/webhooks/github and subscribe to pull request, issue comment and repository events.`}>
+    <Card title="Use an existing app" description={`Give it read access to contents and issues, and write access to pull requests and checks. For instant reviews, point its webhook at ${window.location.origin}/api/webhooks/github and subscribe to pull request, issue comment and repository events.`}>
       <form onSubmit={onSubmit} className="space-y-5">
         <Field label="App ID"><Input name="appId" type="number" required /></Field>
         <Field label="Private key"><Textarea name="privateKey" rows={5} required placeholder="-----BEGIN RSA PRIVATE KEY-----" /></Field>
@@ -99,6 +99,7 @@ function Connected({ status }: { status: GitHubStatus }) {
   const { isAdmin } = useSession()
   const client = useQueryClient()
   const app = status.app!
+  const missing = [...new Set(status.installations.flatMap((i) => i.missingAccess.split('\n').filter(Boolean)))]
   const disconnect = useMutation({ mutationFn: () => api.delete('/github/app'), onSuccess: () => client.invalidateQueries() })
   return (
     <>
@@ -114,6 +115,16 @@ function Connected({ status }: { status: GitHubStatus }) {
           </Button>
         )}
       </Card>
+      {missing.length > 0 && (
+        <Card title="Update the app's access" description="This app was created before some features existed. Reviews work without this, but those features stay off.">
+          <ol className="list-decimal space-y-1.5 pl-5">
+            <li>Open the app's settings on GitHub and go to Permissions &amp; events.</li>
+            <li>Turn on {missing.map((m, i) => <span key={m}>{i > 0 && ' and '}<strong className="font-medium">{m}</strong></span>)}, then save.</li>
+            <li>Accept the change where the app is installed. GitHub also emails the owners about it.</li>
+            <li>Come back and press Sync on the <Link to="/repositories" className="text-link hover:underline">repositories page</Link>.</li>
+          </ol>
+        </Card>
+      )}
       <Card
         title="Installed on"
         actions={isAdmin && <a href={app.installUrl} className="inline-flex h-9 items-center rounded-md bg-ink px-3.5 font-medium text-surface hover:opacity-85">{status.installations.length ? 'Change access' : 'Install the app'}</a>}

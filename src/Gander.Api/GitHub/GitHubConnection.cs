@@ -33,6 +33,12 @@ public class GitHubConnection(GanderDb db, GitHubClient github, SecretProtector 
         await db.GitHubApps.ExecuteDeleteAsync(ct);
     }
 
+    /// <summary>Apps made by an earlier version lack what later features need, and only their owner can add it.</summary>
+    private static IEnumerable<string> Missing(GhInstallation installation)
+    {
+        if (installation.Permissions is { } p && p.GetValueOrDefault("checks") != "write") yield return "Checks: Read and write";
+    }
+
     public async Task SyncAsync(CancellationToken ct)
     {
         // Several webhooks can arrive together, and overlapping syncs would insert the same rows.
@@ -58,6 +64,7 @@ public class GitHubConnection(GanderDb db, GitHubClient github, SecretProtector 
                 installation.AccountType = item.Account.Type;
                 installation.AvatarUrl = item.Account.AvatarUrl;
                 installation.Suspended = item.SuspendedAt is not null;
+                installation.MissingAccess = string.Join('\n', Missing(item));
                 // GitHub refuses tokens for suspended installations, so keep what we already know.
                 if (installation.Suspended) continue;
 

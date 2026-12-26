@@ -46,6 +46,8 @@ export interface GitHubStatus {
     accountType: string
     avatarUrl: string | null
     suspended: boolean
+    /** One permission or event per line, or empty. */
+    missingAccess: string
     repositoryCount: number
   }[]
 }
@@ -65,6 +67,7 @@ export interface RepositorySettings {
   minSeverity: Severity
   maxComments: number
   ignorePaths: string
+  blockOn: Severity | null
 }
 
 export interface Repository {

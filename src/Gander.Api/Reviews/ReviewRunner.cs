@@ -12,7 +12,7 @@ namespace Gander.Api.Reviews;
 
 /// <summary>Runs one review from start to finish.</summary>
 public class ReviewRunner(
-    GanderDb db, GitHubClient github, IAiClientFactory ai, SecretProtector secrets, ReviewSignal signal, SpendBudget budget, FindingTracker tracker,
+    GanderDb db, GitHubClient github, IAiClientFactory ai, SecretProtector secrets, ReviewSignal signal, SpendBudget budget, FindingTracker tracker, CheckRuns checks,
     RunningReviews running, IConfiguration config, ILogger<ReviewRunner> log)
 {
     // Roughly 60-80K tokens. Models find more in a few focused passes than in one enormous one.
@@ -77,6 +77,8 @@ public class ReviewRunner(
         review.Checkpoint = null;
         review.CompletedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(CancellationToken.None);
+        // Not the review's own token, which a cancelled review has already used up.
+        await checks.FinishAsync(review, stopping);
         if (review.Status == ReviewStatus.Failed) await ReportFailureAsync(review, ct);
     }
 
@@ -113,6 +115,7 @@ public class ReviewRunner(
         var repo = review.Repository;
         var pull = await github.GetPullAsync(repo, review.PrNumber, ct);
         // The branch may have moved while this waited. Review what is there now.
+        if (review.HeadSha != pull.Head.Sha) review.CheckRunId = null;
         (review.HeadSha, review.PrTitle, review.Additions, review.Deletions) = (pull.Head.Sha, pull.Title, pull.Additions, pull.Deletions);
         if (pull.State != "open" && review.Trigger is (ReviewTrigger.Opened or ReviewTrigger.Push))
         {
@@ -120,6 +123,7 @@ public class ReviewRunner(
             return;
         }
 
+        await checks.StartAsync(review, ct);
         if (review.Attempts > 1)
         {
             // An earlier attempt may have posted its review and then been cut off before recording that.

@@ -46,6 +46,10 @@ Comment `/gander review` on a pull request to ask for a review. This works for a
 
 Gander keeps track of what it reported. When a later commit fixes a finding, its comment is marked as fixed, and every review lists what is still open. You can also mark findings as fixed or dismiss them on the review page. Gander tries to resolve the thread on GitHub too, which some GitHub setups do not allow for apps that cannot push.
 
+Each review also shows up as a check named **Gander** on the commit. By default it never fails. In a repository's settings you can make it fail while a serious finding is open, or if the review could not run, and then make the check required in GitHub's branch rules. Dismissing or fixing the finding clears it.
+
+If you connected GitHub with an earlier version of Gander, the GitHub page lists the access the app still needs.
+
 React to a comment with 👍 or 👎 to rate it. Gander reads reactions once an hour for two weeks.
 
 If GitHub or the model provider has a temporary problem, Gander tries again after 1, 4 and 16 minutes. If it still cannot finish, it says so on the pull request. Files it could not cover are listed in the review.
@@ -141,8 +145,8 @@ Almost everything is set in the app. These environment variables cover the rest:
 ## Security
 
 - API keys and the GitHub App's private key are encrypted in the database. The encryption keys are in the same data directory, so **protect that directory and its backups like a password**.
-- The GitHub App can read code and comment on pull requests. It has no permission to push or merge, and Gander never approves a pull request.
-- Pull request text is untrusted, and a pull request can try to talk the model into a good review. Gander tells the model to ignore instructions in the code and gives it no tools, so the worst case is a misleading comment. Do not use reviews as your only merge gate.
+- The GitHub App can read code comment on pull requests and report checks. It has no permission to push or merge, and Gander never approves a pull request.
+- Pull request text is untrusted, and a pull request can try to talk the model into a good review. Gander tells the model to ignore instructions in the code and gives it no tools, so the worst case is a misleading comment. A failing check can be talked round the same way, so do not use reviews as your only merge gate.
 - On a public repository anyone can open a pull request, and each review costs tokens. **Collaborators only** is on by default for public repositories added from now on. Check it on the ones you added earlier, and set a monthly budget as a second limit.
 
 To report a vulnerability, use [GitHub's private reporting](https://github.com/asofianidis/gander/security/advisories/new).

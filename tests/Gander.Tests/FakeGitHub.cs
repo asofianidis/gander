@@ -36,6 +36,12 @@ public class FakeGitHub
     public ConcurrentDictionary<long, string> Edits { get; } = new();
     public ConcurrentQueue<string> ResolvedThreads { get; } = new();
 
+    /// <summary>Commit and conclusion of each check run, in order. Null while in progress.</summary>
+    public List<(string Sha, string? Conclusion, string? Title)> Checks { get; } = [];
+
+    /// <summary>What the installation may do. Without write access to checks, creating one is refused.</summary>
+    public Dictionary<string, string> Permissions { get; } = new() { ["checks"] = "write" };
+
     /// <summary>Comments in the conversation, as opposed to on a line of code.</summary>
     public ConcurrentQueue<string> Conversation { get; } = new();
 
@@ -92,7 +98,7 @@ public class FakeGitHub
             if (path.StartsWith("/app-manifests/"))
                 return Ok(new GhAppCredentials(7, "gander-x", "Gander x", Owner, "https://github.com/apps/gander-x", PrivateKey, WebhookSecret));
             if (path == "/app") return Ok(new GhAppInfo(1, "gander-test", "Gander test", Owner, "https://github.com/apps/gander-test"));
-            if (path == "/app/installations") return Ok(new[] { new GhInstallation(10, Owner, null) });
+            if (path == "/app/installations") return Ok(new[] { new GhInstallation(10, Owner, null, hub.Permissions) });
             if (path.EndsWith("/access_tokens")) return Ok(new GhToken("tok", DateTime.UtcNow.AddHours(1)));
             if (path == "/installation/repositories") return Ok(new GhInstallationRepositories(hub.Repositories));
             if (path.EndsWith("/reactions")) return Ok(new { id = 1 });
@@ -134,6 +140,22 @@ public class FakeGitHub
             {
                 hub.Edits[long.Parse(m.Groups[1].Value)] = (await request.Content!.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("body").GetString()!;
                 return Ok(new { id = 1 });
+            }
+            if ((m = Regex.Match(path, @"/check-runs(?:/(\d+))?$")).Success)
+            {
+                if (hub.Permissions["checks"] != "write") return Error(HttpStatusCode.Forbidden, "Resource not accessible by integration");
+                var run = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+                lock (hub.Checks)
+                {
+                    if (request.Method == HttpMethod.Post)
+                    {
+                        hub.Checks.Add((run.GetProperty("head_sha").GetString()!, null, null));
+                        return Ok(new GhCheckRun(hub.Checks.Count));
+                    }
+                    var index = int.Parse(m.Groups[1].Value) - 1;
+                    hub.Checks[index] = (hub.Checks[index].Sha, run.GetProperty("conclusion").GetString(), run.GetProperty("output").GetProperty("title").GetString());
+                    return Ok(new { id = 1 });
+                }
             }
             if (path == "/graphql")
             {

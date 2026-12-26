@@ -91,22 +91,25 @@ public static class ReviewEndpoints
             return new { review.Id };
         }).WithMetadata(new ReviewersAllowed());
 
-        api.MapPost("/reviews/{id:int}/cancel", async (int id, GanderDb db, RunningReviews running, Access access, CancellationToken ct) =>
+        api.MapPost("/reviews/{id:int}/cancel", async (int id, GanderDb db, RunningReviews running, CheckRuns checks, Access access, CancellationToken ct) =>
         {
             await access.RequireReviewAsync(id, ct);
             var waiting = await db.Reviews.Where(r => r.Id == id && r.Status == ReviewStatus.Queued).ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.Status, ReviewStatus.Cancelled).SetProperty(r => r.CompletedAt, DateTime.UtcNow)
                 .SetProperty(r => r.NextAttemptAt, (DateTime?)null).SetProperty(r => r.Checkpoint, (string?)null));
             if (waiting == 0 && !running.Cancel(id)) throw new UserFacingException("This review is not running.", 409);
+            // A running review reports its own end, but one waiting for another attempt has nobody to do it.
+            if (waiting > 0) await checks.FinishAsync(await db.Reviews.Include(r => r.Repository.Installation).SingleAsync(r => r.Id == id, ct), ct);
             return Results.NoContent();
         }).WithMetadata(new ReviewersAllowed());
 
-        api.MapPut("/findings/{id:int}/state", async (int id, FindingStateRequest req, GanderDb db, FindingTracker tracker, Access access, CancellationToken ct) =>
+        api.MapPut("/findings/{id:int}/state", async (int id, FindingStateRequest req, GanderDb db, FindingTracker tracker, CheckRuns checks, Access access, CancellationToken ct) =>
         {
             var finding = await db.Findings.Include(f => f.Review.Repository.Installation).SingleOrDefaultAsync(f => f.Id == id, ct)
                 ?? throw UserFacingException.NotFound("Finding");
             await access.RequireReviewAsync(finding.ReviewId, ct);
             await tracker.SetStateAsync([finding], req.State, null, ct);
+            await checks.RefreshAsync(finding.Review.RepositoryId, finding.Review.PrNumber, ct);
             return Results.NoContent();
         }).WithMetadata(new ReviewersAllowed());
 
