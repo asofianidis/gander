@@ -37,7 +37,7 @@ public class Retention(GanderDb db)
             await db.Findings.Where(f => ids.Contains(f.ReviewId)).ExecuteUpdateAsync(s => s
                 .SetProperty(f => f.Title, Removed).SetProperty(f => f.Body, "").SetProperty(f => f.Suggestion, (string?)null), ct);
             await db.Reviews.Where(r => ids.Contains(r.Id)).ExecuteUpdateAsync(s => s
-                .SetProperty(r => r.Summary, (string?)null).SetProperty(r => r.TextRemovedAt, DateTime.UtcNow), ct);
+                .SetProperty(r => r.Summary, (string?)null).SetProperty(r => r.DroppedFindings, "").SetProperty(r => r.TextRemovedAt, DateTime.UtcNow), ct);
             await transaction.CommitAsync(ct);
             total += ids.Count;
         }

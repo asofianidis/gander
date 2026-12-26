@@ -188,7 +188,7 @@ public class ReviewRunner(
                     continue;
                 }
                 if (failure is { Transient: true }) throw failure; // The provider is down, so the rest would fail too.
-                results.Add(await AskAsync(request));
+                results.Add(await AskAsync(request, ReviewPrompt.Parse));
                 review.FilesReviewed += batches[i].Count;
             }
             catch (AiException e) when (!e.Transient || review.Attempts >= MaxAttempts)
@@ -230,6 +230,11 @@ public class ReviewRunner(
         var eligible = results.SelectMany(r => r.Findings)
             .Where(f => files.ContainsKey(f.Path) && f.Severity >= (repoConfig.MinSeverity ?? repo.MinSeverity))
             .OrderByDescending(f => f.Severity).ToList();
+        var dropped = repo.DoubleCheck ? await DisproveAsync(eligible) : [];
+        review.DroppedFindings = string.Join('\n', dropped.Select(d => $"{d.Finding.Path}: {d.Finding.Title.Trim().TrimEnd('.')}. {d.Reason}".ReplaceLineEndings(" ")));
+        eligible = eligible.Except(dropped.Select(d => d.Finding), ReferenceEqualityComparer.Instance).Cast<ModelFinding>().ToList();
+        // The risk was judged with the false alarms in mind.
+        if (dropped.Count > 0 && review.Risk == RiskLevel.High && floor != RiskLevel.High && eligible.All(f => f.Severity < Severity.Major)) review.Risk = RiskLevel.Medium;
         foreach (var f in eligible.Take(repoConfig.MaxComments ?? repo.MaxComments))
         {
             var start = f.StartLine == f.Line ? null : f.StartLine;
@@ -277,10 +282,31 @@ public class ReviewRunner(
             review.CostUsd = cost;
         }
 
-        async Task<ModelReview> AskAsync(AiRequest request)
+        async Task<List<(ModelFinding Finding, string Reason)>> DisproveAsync(List<ModelFinding> found)
+        {
+            var wrong = new List<(ModelFinding, string)>();
+            foreach (var batch in batches)
+            {
+                var doubted = found.Where(f => f.Severity >= Severity.Major && batch.Any(b => b.Diff.Path == f.Path)).ToList();
+                if (doubted.Count == 0) continue;
+                var shown = batch.Where(b => doubted.Any(f => f.Path == b.Diff.Path)).ToList();
+                var request = new AiRequest(model, SecondLook.System, SecondLook.BuildUser(shown, doubted, RelatedTo(shown, related)), SecondLook.Schema, effort);
+                // Without a second opinion the finding stands.
+                if (!IsSaved(request) && await budget.IsUsedUpAsync(ct)) continue;
+                try
+                {
+                    wrong.AddRange((await AskAsync(request, SecondLook.Parse)).Where(v => v.Verdict == LookVerdict.Wrong && v.Id >= 1 && v.Id <= doubted.Count)
+                        .DistinctBy(v => v.Id).Select(v => (doubted[v.Id - 1], v.Reason)));
+                }
+                catch (AiException e) { log.LogWarning(e, "Review {ReviewId}: could not double-check findings", review.Id); }
+            }
+            return wrong;
+        }
+
+        async Task<T> AskAsync<T>(AiRequest request, Func<string, T> parse)
         {
             var key = Key(request);
-            if (checkpoint.TryGetValue(key, out var saved)) return ReviewPrompt.Parse(saved);
+            if (checkpoint.TryGetValue(key, out var saved)) return parse(saved);
 
             for (var attempt = 1; ; attempt++)
             {
@@ -295,7 +321,7 @@ public class ReviewRunner(
 
                 try
                 {
-                    var parsed = ReviewPrompt.Parse(reply.Text);
+                    var parsed = parse(reply.Text);
                     checkpoint[key] = reply.Text;
                     review.Checkpoint = JsonSerializer.Serialize(checkpoint);
                     await db.SaveChangesAsync(ct);

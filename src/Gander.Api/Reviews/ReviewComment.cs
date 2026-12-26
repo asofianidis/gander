@@ -69,6 +69,7 @@ public static partial class ReviewComment
         var ignored = review.FilesSkipped - missed.Count;
         if (ignored > 0) notes.Add($"{Count(ignored, "file")} skipped (ignored or binary).");
         if (review.Warning is not null) notes.Add(Clean(review.Warning));
+        if (review.DroppedFindings.Length > 0) notes.Add($"{Count(review.DroppedFindings.Split('\n').Length, "finding")} left out after a second look.");
         if (omitted > 0) notes.Add($"{Count(omitted, "less severe finding")} left out.");
         return text.Append($"\n<sub>{string.Join(' ', notes)}</sub>\n{Marker(review)}").ToString();
     }

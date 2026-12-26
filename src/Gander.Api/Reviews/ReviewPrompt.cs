@@ -97,19 +97,7 @@ public static class ReviewPrompt
         }
         text.Append($"\n<description>\n{(string.IsNullOrWhiteSpace(pull.Body) ? "(none)" : pull.Body.Trim())}\n</description>\n");
 
-        foreach (var file in files)
-        {
-            text.Append($"\n<file path=\"{file.Diff.Path}\" status=\"{file.Status}\">\n<diff>\n{file.Diff.Annotated}</diff>\n");
-            if (file.Content is not null) text.Append($"<full_content>\n{file.Content}\n</full_content>\n");
-            text.Append("</file>\n");
-        }
-
-        if (related?.Count > 0)
-        {
-            text.Append("\n<related_code>\nUnchanged code elsewhere in the repository that mentions names this change touches. If the change breaks it, report that on the changed line responsible.\n");
-            foreach (var use in related) text.Append($"\n{use.Path}, using {use.Symbol}:\n{use.Snippet}\n");
-            text.Append("</related_code>\n");
-        }
+        AppendCode(text, files, related ?? []);
 
         if (rejected?.Count > 0)
         {
@@ -136,6 +124,23 @@ public static class ReviewPrompt
         if (previous.Count > 0)
             text.Append(" The problems under already_reported were raised on an earlier version, so do not report them again. List the numbered ones that are now fixed under \"resolved\".");
         return text.ToString();
+    }
+
+    public static void AppendCode(StringBuilder text, IReadOnlyList<ReviewFile> files, IReadOnlyList<RelatedCode.Use> related)
+    {
+        foreach (var file in files)
+        {
+            text.Append($"\n<file path=\"{file.Diff.Path}\" status=\"{file.Status}\">\n<diff>\n{file.Diff.Annotated}</diff>\n");
+            if (file.Content is not null) text.Append($"<full_content>\n{file.Content}\n</full_content>\n");
+            text.Append("</file>\n");
+        }
+
+        if (related.Count > 0)
+        {
+            text.Append("\n<related_code>\nUnchanged code elsewhere in the repository that mentions names this change touches. If the change breaks it, report that on the changed line responsible.\n");
+            foreach (var use in related) text.Append($"\n{use.Path}, using {use.Symbol}:\n{use.Snippet}\n");
+            text.Append("</related_code>\n");
+        }
     }
 
     /// <exception cref="JsonException">The reply is not a valid review.</exception>

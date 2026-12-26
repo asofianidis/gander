@@ -401,6 +401,9 @@ namespace Gander.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("DoubleCheck")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("INTEGER");
 
@@ -517,6 +520,10 @@ namespace Gander.Api.Data.Migrations
 
                     b.Property<int>("Deletions")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("DroppedFindings")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
 
                     b.Property<bool>("DryRun")
                         .HasColumnType("INTEGER");
