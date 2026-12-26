@@ -11,7 +11,7 @@ It runs on your server, with your own Anthropic, OpenAI or AWS Bedrock account. 
 - **Reviews pull requests** with inline comments and suggested changes, and reviews what changed when new commits arrive, without repeating itself.
 - **Uses your prompt.** Write one for the whole organization or one per repository. Every edit is a new version, and you can try a prompt on a real pull request without posting anything.
 - **Works with your models.** Anthropic, OpenAI, any OpenAI-compatible server, or anything in the Bedrock model catalog, chosen per repository.
-- **Shows how it is going.** Findings by severity and category, time, spend, and how often people found the comments helpful, by repository, model and prompt version.
+- **Shows how it is going.** Findings by severity and category, time, spend, how many findings get fixed, and how often people found the comments helpful, by repository, model and prompt version.
 
 ## Get started
 
@@ -43,6 +43,8 @@ Behind a reverse proxy, set `BEHIND_PROXY=true` so sign-in limits and secure coo
 ## Using it
 
 Comment `/gander review` on a pull request to ask for a review. This works for anyone with access to the repository, and needs a public address.
+
+Gander keeps track of what it reported. When a later commit fixes a finding, its comment is marked as fixed, and every review lists what is still open. You can also mark findings as fixed or dismiss them on the review page. Gander tries to resolve the thread on GitHub too, which some GitHub setups do not allow for apps that cannot push.
 
 React to a comment with 👍 or 👎 to rate it. Gander reads reactions once an hour for two weeks.
 

@@ -9,7 +9,7 @@ namespace Gander.Api.Reviews;
 public record ModelFinding(
     string Path, int? StartLine, int? Line, Severity Severity, FindingCategory Category, string Title, string Body, string? Suggestion);
 
-public record ModelReview(string Summary, RiskLevel Risk, List<ModelFinding> Findings);
+public record ModelReview(string Summary, RiskLevel Risk, List<ModelFinding> Findings, List<int>? Resolved = null);
 
 /// <summary>Turns a pull request into model input, and the model's reply back into findings.</summary>
 public static class ReviewPrompt
@@ -28,6 +28,7 @@ public static class ReviewPrompt
         Reply with one JSON object and nothing else:
         - "summary": two to four sentences on what the change does and your overall view of it.
         - "risk": "low", "medium" or "high", the risk of merging the change as it is.
+        - "resolved": the numbers in square brackets under already_reported for problems the code shown no longer has. Empty if none, or if you cannot tell.
         - "findings": a list, empty if there is nothing worth raising. Each finding has:
           - "path": the file path exactly as given.
           - "line": the numbered line the finding is about, or the last line of a range. Null if it is about the whole file.
@@ -44,10 +45,11 @@ public static class ReviewPrompt
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["summary", "risk", "findings"],
+          "required": ["summary", "risk", "resolved", "findings"],
           "properties": {
             "summary": { "type": "string" },
             "risk": { "type": "string", "enum": ["low", "medium", "high"] },
+            "resolved": { "type": "array", "items": { "type": "integer" } },
             "findings": {
               "type": "array",
               "items": {
@@ -102,13 +104,20 @@ public static class ReviewPrompt
         if (previous.Count > 0)
         {
             text.Append("\n<already_reported>\n");
-            foreach (var f in previous) text.Append($"- {f.Path}{(f.Line is { } l ? $":{l}" : "")} {f.Title}\n");
+            var shown = files.Select(f => f.Diff.Path).ToHashSet();
+            foreach (var f in previous)
+            {
+                // Only problems in the files shown can be judged, so only those get a number and an explanation.
+                var judge = f.State == FindingState.Open && shown.Contains(f.Path);
+                text.Append($"- {(judge ? $"[{f.Id}] " : "")}{f.Path}{(f.Line is { } l ? $":{l}" : "")} {f.Title}\n");
+                if (judge) text.Append($"  {(f.Body.Length > 400 ? f.Body[..400] : f.Body).ReplaceLineEndings(" ")}\n");
+            }
             text.Append("</already_reported>\n");
         }
 
         text.Append("</pull_request>\n\nReview this pull request.");
         if (previous.Count > 0)
-            text.Append(" The problems under already_reported were raised on an earlier version, so do not report them again.");
+            text.Append(" The problems under already_reported were raised on an earlier version, so do not report them again. List the numbered ones that are now fixed under \"resolved\".");
         return text.ToString();
     }
 

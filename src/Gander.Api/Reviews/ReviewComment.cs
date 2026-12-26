@@ -13,8 +13,11 @@ public static partial class ReviewComment
 
     public static string Inline(Finding f)
     {
-        var text = new StringBuilder($"**{f.Severity} · {f.Category}: {Clean(f.Title)}**\n\n{Clean(f.Body)}\n");
-        if (f.Suggestion is not null)
+        var text = new StringBuilder();
+        if (f.State == FindingState.Fixed) text.Append($"> ✅ **Fixed{(f.FixedInSha is null ? "" : $" in {Short(f.FixedInSha)}")}**\n\n");
+        if (f.State == FindingState.Dismissed) text.Append("> **Dismissed**\n\n");
+        text.Append($"**{f.Severity} · {f.Category}: {Clean(f.Title)}**\n\n{Clean(f.Body)}\n");
+        if (f.Suggestion is not null && f.State == FindingState.Open)
         {
             // The fence must be longer than any run of backticks inside it.
             var longest = Backticks().Matches(f.Suggestion).Select(m => m.Length).DefaultIfEmpty(0).Max();
@@ -24,12 +27,27 @@ public static partial class ReviewComment
         return text.Append('\n').Append(Marker(f)).ToString();
     }
 
-    public static string Summary(Review review, IReadOnlyCollection<Finding> all, IReadOnlyCollection<Finding> notInline, int omitted)
+    /// <param name="earlier">Findings from earlier reviews that are still open.</param>
+    public static string Summary(Review review, IReadOnlyCollection<Finding> all, IReadOnlyCollection<Finding> notInline, int omitted,
+        IReadOnlyCollection<Finding> earlier, int fixedCount)
     {
         var text = new StringBuilder($"### Gander review\n\n{Clean(review.Summary ?? "")}\n\n");
         if (review.Risk is not null) text.Append($"**Risk:** {review.Risk} · ");
-        var counts = all.GroupBy(f => f.Severity).OrderByDescending(g => g.Key).Select(g => $"{g.Count()} {g.Key.ToString().ToLowerInvariant()}");
-        text.Append($"**Findings:** {(all.Count == 0 ? "none" : string.Join(", ", counts))}\n");
+        text.Append($"**{(earlier.Count > 0 ? "New findings" : "Findings")}:** {Counts(all)}");
+        if (fixedCount > 0) text.Append($" · **Fixed:** {fixedCount}");
+        text.Append('\n');
+
+        if (earlier.Count > 0)
+        {
+            const int shown = 10;
+            text.Append($"\n**Still open from earlier reviews:** {Counts(earlier)}\n");
+            foreach (var f in earlier.OrderByDescending(f => f.Severity).Take(shown))
+            {
+                var title = Clean(f.Title).Replace("[", "\\[").Replace("]", "\\]");
+                text.Append($"- {f.Severity}: {(f.GitHubCommentId is { } id ? $"[{title}]({review.PrUrl}#discussion_r{id})" : title)} (`{f.Path}`)\n");
+            }
+            if (earlier.Count > shown) text.Append($"- and {earlier.Count - shown} more\n");
+        }
 
         var missed = SkippedFile.Parse(review.SkippedFiles).Where(f => f.Missed).ToList();
         if (missed.Count > 0)
@@ -68,6 +86,9 @@ public static partial class ReviewComment
     public static string ShortSha(Review review) => Short(review.HeadSha);
 
     private static string Short(string sha) => sha[..Math.Min(7, sha.Length)];
+
+    private static string Counts(IReadOnlyCollection<Finding> findings) => findings.Count == 0 ? "none" : string.Join(", ",
+        findings.GroupBy(f => f.Severity).OrderByDescending(g => g.Key).Select(g => $"{g.Count()} {g.Key.ToString().ToLowerInvariant()}"));
 
     private static string Count(int n, string noun) => $"{n} {noun}{(n == 1 ? "" : "s")}";
 

@@ -25,6 +25,7 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
         builder.Properties<ProviderKind>().HaveConversion<string>();
         builder.Properties<ReviewTrigger>().HaveConversion<string>();
         builder.Properties<ReviewStatus>().HaveConversion<string>();
+        builder.Properties<FindingState>().HaveConversion<string>();
         builder.Properties<RiskLevel>().HaveConversion<string>();
         builder.Properties<FindingCategory>().HaveConversion<string>();
         // Severity stays an integer because it is ordered.
@@ -44,6 +45,8 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
             e.HasOne(r => r.Prompt).WithMany().OnDelete(DeleteBehavior.SetNull);
             e.HasOne(r => r.Provider).WithMany().OnDelete(DeleteBehavior.SetNull);
         });
+
+        model.Entity<Finding>().Property(f => f.State).HasDefaultValue(FindingState.Open);
 
         model.Entity<Review>(e =>
         {

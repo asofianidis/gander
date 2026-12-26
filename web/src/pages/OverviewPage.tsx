@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router'
 import { DailyBars, RankedBars } from '../components/charts'
 import { Card, Loaded, PageHeader, Select, Table } from '../components/ui'
 import { queries } from '../lib/api'
-import { capitalize, change, formatCost, formatDuration, formatNumber, helpfulRate, plural } from '../lib/format'
+import { capitalize, change, formatCost, formatDuration, formatNumber, helpfulRate, percent, plural } from '../lib/format'
 import { severities } from '../lib/types'
 
 export function OverviewPage() {
@@ -44,7 +44,7 @@ export function OverviewPage() {
             <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line md:grid-cols-3 xl:grid-cols-6">
               <Stat label="Reviews" value={formatNumber(current.reviews)} delta={change(current.reviews, previous.reviews)} note={current.failed > 0 ? `${current.failed} failed` : undefined} />
               <Stat label="Pull requests" value={formatNumber(current.pullRequests)} delta={change(current.pullRequests, previous.pullRequests)} />
-              <Stat label="Findings" value={formatNumber(current.findings)} delta={change(current.findings, previous.findings)} />
+              <Stat label="Findings" value={formatNumber(current.findings)} note={current.findings > 0 ? `${percent(current.fixed, current.findings)} fixed` : undefined} />
               <Stat label="Average time" value={formatDuration(current.averageSeconds)} />
               <Stat
                 label="Estimated spend"
@@ -86,7 +86,7 @@ export function OverviewPage() {
                   </Table>
                 </Card>
                 <Card title="Models">
-                  <Table head={['Model', 'Reviews', 'Findings each', 'Avg time', 'Spend', 'Helpful']}>
+                  <Table head={['Model', 'Reviews', 'Findings each', 'Avg time', 'Spend', 'Fixed', 'Helpful']}>
                     {models.map((m) => (
                       <tr key={m.model}>
                         <td className="font-medium whitespace-nowrap">{m.model}</td>
@@ -94,13 +94,14 @@ export function OverviewPage() {
                         <td>{m.findingsPerReview.toFixed(1)}</td>
                         <td className="whitespace-nowrap">{formatDuration(m.averageSeconds)}</td>
                         <td>{formatCost(m.costUsd)}</td>
+                        <td>{percent(m.fixed, m.findings)}</td>
                         <td>{helpfulRate(m.thumbsUp, m.thumbsDown)}</td>
                       </tr>
                     ))}
                   </Table>
                 </Card>
                 <Card title="Prompts">
-                  <Table head={['Prompt', 'Reviews', 'Findings each', 'Helpful']}>
+                  <Table head={['Prompt', 'Reviews', 'Findings each', 'Fixed', 'Helpful']}>
                     {prompts.map((p) => (
                       <tr key={`${p.promptId}-${p.version}`}>
                         <td className="font-medium">
@@ -109,6 +110,7 @@ export function OverviewPage() {
                         </td>
                         <td>{p.reviews}</td>
                         <td>{p.findingsPerReview.toFixed(1)}</td>
+                        <td>{percent(p.fixed, p.findings)}</td>
                         <td>{helpfulRate(p.thumbsUp, p.thumbsDown)}</td>
                       </tr>
                     ))}

@@ -78,6 +78,9 @@ namespace Gander.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("FixedInSha")
+                        .HasColumnType("TEXT");
+
                     b.Property<long?>("GitHubCommentId")
                         .HasColumnType("INTEGER");
 
@@ -96,6 +99,15 @@ namespace Gander.Api.Data.Migrations
 
                     b.Property<int?>("StartLine")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Open");
+
+                    b.Property<DateTime?>("StateChangedAt")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Suggestion")
                         .HasColumnType("TEXT");

@@ -5,13 +5,13 @@ namespace Gander.Api.Analytics;
 
 public record Totals(
     int Reviews, int PullRequests, int Findings, int Failed, double? AverageSeconds, double CostUsd, int UnpricedReviews,
-    long InputTokens, long OutputTokens, int ThumbsUp, int ThumbsDown);
+    long InputTokens, long OutputTokens, int ThumbsUp, int ThumbsDown, int Fixed);
 public record DayPoint(DateOnly Date, int Reviews, int Critical, int Major, int Minor, int Nit, double CostUsd);
 public record CategoryCount(FindingCategory Category, int Count);
 public record RiskCounts(int Low, int Medium, int High);
 public record RepositoryStats(int Id, string Name, int Reviews, int PullRequests, int Findings, double? CostUsd);
-public record ModelStats(string Model, int Reviews, double FindingsPerReview, double? AverageSeconds, double? CostUsd, int ThumbsUp, int ThumbsDown);
-public record PromptStats(int? PromptId, string Name, int? Version, int Reviews, double FindingsPerReview, int ThumbsUp, int ThumbsDown);
+public record ModelStats(string Model, int Reviews, double FindingsPerReview, double? AverageSeconds, double? CostUsd, int ThumbsUp, int ThumbsDown, int Findings, int Fixed);
+public record PromptStats(int? PromptId, string Name, int? Version, int Reviews, double FindingsPerReview, int ThumbsUp, int ThumbsDown, int Findings, int Fixed);
 public record AnalyticsReport(
     Totals Current, Totals Previous, List<DayPoint> Daily, List<CategoryCount> Categories, RiskCounts Risk,
     List<RepositoryStats> Repositories, List<ModelStats> Models, List<PromptStats> Prompts);
@@ -31,7 +31,7 @@ public static class AnalyticsEndpoints
                 r.Id, r.RepositoryId, r.Repository.FullName, r.PrNumber, r.Status, r.DryRun, r.Risk, r.Model, r.PromptId,
                 r.Prompt!.Name, r.PromptVersion, r.QueuedAt, r.StartedAt, r.CompletedAt, r.InputTokens, r.OutputTokens, r.CostUsd)).ToListAsync(ct);
             var findings = (await reviews.Where(r => r.Status == ReviewStatus.Completed && !r.DryRun).SelectMany(r => r.Findings)
-                .Select(f => new FindingRow(f.ReviewId, f.Severity, f.Category, f.ThumbsUp, f.ThumbsDown)).ToListAsync(ct)).ToLookup(f => f.ReviewId);
+                .Select(f => new FindingRow(f.ReviewId, f.Severity, f.Category, f.ThumbsUp, f.ThumbsDown, f.State)).ToListAsync(ct)).ToLookup(f => f.ReviewId);
 
             var current = rows.Where(r => r.QueuedAt >= from).ToList();
             var done = current.Where(r => r.Counts).ToList();
@@ -54,12 +54,14 @@ public static class AnalyticsEndpoints
                     g.Select(r => r.PrNumber).Distinct().Count(), g.Sum(r => findings[r.Id].Count()), Cost(g)))
                     .OrderByDescending(r => r.Reviews).ToList(),
                 done.Where(r => r.Model != null).GroupBy(r => r.Model!).Select(g => new ModelStats(g.Key, g.Count(), PerReview(g), AverageSeconds(g),
-                    Cost(g), Up(g), Down(g))).OrderByDescending(m => m.Reviews).ToList(),
+                    Cost(g), Up(g), Down(g), Found(g), Fixed(g))).OrderByDescending(m => m.Reviews).ToList(),
                 done.GroupBy(r => (r.PromptId, r.PromptName, r.PromptVersion)).Select(g => new PromptStats(g.Key.PromptId,
-                    g.Key.PromptName ?? "Deleted prompt", g.Key.PromptId is null ? null : g.Key.PromptVersion, g.Count(), PerReview(g), Up(g), Down(g)))
+                    g.Key.PromptName ?? "Deleted prompt", g.Key.PromptId is null ? null : g.Key.PromptVersion, g.Count(), PerReview(g), Up(g), Down(g), Found(g), Fixed(g)))
                     .OrderByDescending(p => p.Reviews).ToList());
 
             double PerReview(IEnumerable<Row> g) => g.Average(r => (double)findings[r.Id].Count());
+            int Found(IEnumerable<Row> g) => g.Sum(r => findings[r.Id].Count());
+            int Fixed(IEnumerable<Row> g) => g.Sum(r => findings[r.Id].Count(f => f.State == FindingState.Fixed));
             int Up(IEnumerable<Row> g) => g.Sum(r => findings[r.Id].Sum(f => f.ThumbsUp));
             int Down(IEnumerable<Row> g) => g.Sum(r => findings[r.Id].Sum(f => f.ThumbsDown));
         });
@@ -73,7 +75,8 @@ public static class AnalyticsEndpoints
             rows.Count(r => r.Status == ReviewStatus.Failed && !r.DryRun), AverageSeconds(done),
             // Spend covers everything that called a model, including dry runs and failures.
             rows.Sum(r => r.CostUsd ?? 0), rows.Count(r => r.InputTokens > 0 && r.CostUsd is null),
-            rows.Sum(r => r.InputTokens), rows.Sum(r => r.OutputTokens), found.Sum(f => f.ThumbsUp), found.Sum(f => f.ThumbsDown));
+            rows.Sum(r => r.InputTokens), rows.Sum(r => r.OutputTokens), found.Sum(f => f.ThumbsUp), found.Sum(f => f.ThumbsDown),
+            found.Count(f => f.State == FindingState.Fixed));
     }
 
     /// <summary>Null when nothing in the group has a known cost, which is not the same as free.</summary>
@@ -89,5 +92,5 @@ public static class AnalyticsEndpoints
         public bool Counts => Status == ReviewStatus.Completed && !DryRun;
     }
 
-    private record FindingRow(int ReviewId, Severity Severity, FindingCategory Category, int ThumbsUp, int ThumbsDown);
+    private record FindingRow(int ReviewId, Severity Severity, FindingCategory Category, int ThumbsUp, int ThumbsDown, FindingState State);
 }

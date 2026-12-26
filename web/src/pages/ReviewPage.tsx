@@ -8,7 +8,7 @@ import { useSession } from '../components/session'
 import { Badge, Button, Card, ErrorNote, Loaded, PageHeader } from '../components/ui'
 import { api, queries } from '../lib/api'
 import { capitalize, formatAgo, formatCost, formatDuration, formatNumber, plural, secondsBetween } from '../lib/format'
-import type { Finding, ReviewDetail, SkipReason } from '../lib/types'
+import type { Finding, FindingState, ReviewDetail, SkipReason } from '../lib/types'
 
 const triggers = { opened: 'Pull request opened', push: 'New commits', command: '/gander review comment', manual: 'Started by hand' }
 
@@ -64,8 +64,14 @@ function Detail({ detail }: { detail: ReviewDetail }) {
           {review.status === 'superseded' && <Card title="Replaced"><p className="text-muted">The pull request changed or closed before this review was posted.</p></Card>}
           {detail.summary && <Card title="Summary"><Prose>{detail.summary}</Prose></Card>}
           {findings.length > 0 && <h2 className="pt-1 font-semibold">{plural(findings.length, 'finding')}</h2>}
-          {findings.map((f) => <FindingCard key={f.id} finding={f} />)}
-          {review.status === 'completed' && findings.length === 0 && detail.filesReviewed > 0 && <Card title="No findings"><p className="text-muted">Nothing met this repository's severity threshold.</p></Card>}
+          {findings.map((f) => <FindingCard key={f.id} finding={f} canEdit={!review.dryRun} />)}
+          {review.status === 'completed' && findings.length === 0 && detail.filesReviewed > 0 && <Card title={detail.earlierFindings.length > 0 ? 'No new findings' : 'No findings'}><p className="text-muted">Nothing met this repository's severity threshold.</p></Card>}
+          {detail.earlierFindings.length > 0 && (
+            <>
+              <h2 className="pt-1 font-semibold">Still open from earlier reviews</h2>
+              {detail.earlierFindings.map((f) => <FindingCard key={f.id} finding={f} />)}
+            </>
+          )}
           {detail.skippedFiles.length > 0 && <SkippedFiles files={detail.skippedFiles} />}
         </div>
 
@@ -143,13 +149,21 @@ const Prose = ({ children }: { children: string }) => (
   <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}>{children}</Markdown></div>
 )
 
-function FindingCard({ finding: f }: { finding: Finding }) {
+function FindingCard({ finding: f, canEdit = true }: { finding: Finding; canEdit?: boolean }) {
+  const { isAdmin } = useSession()
+  const client = useQueryClient()
+  const setState = useMutation({
+    mutationFn: (state: FindingState) => api.put(`/findings/${f.id}/state`, { state }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['reviews'] }),
+  })
   const lines = f.line === null ? '' : f.startLine ? `:${f.startLine}-${f.line}` : `:${f.line}`
   return (
     <Card>
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <SeverityMark severity={f.severity} />
         <Badge>{capitalize(f.category)}</Badge>
+        {f.state === 'fixed' && <Badge tone="good">Fixed{f.fixedInSha && ` in ${f.fixedInSha.slice(0, 7)}`}</Badge>}
+        {f.state === 'dismissed' && <Badge>Dismissed</Badge>}
         <code className="min-w-0 font-mono text-xs break-all text-muted">{f.path}{lines}</code>
       </div>
       <h3 className="mb-2 text-base font-semibold">{f.title}</h3>
@@ -165,6 +179,19 @@ function FindingCard({ finding: f }: { finding: Finding }) {
           {f.commentUrl && <a href={f.commentUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-link hover:underline">Comment on GitHub <ExternalLink className="size-3" aria-hidden /></a>}
           {f.thumbsUp > 0 && <span className="inline-flex items-center gap-1"><ThumbsUp className="size-3.5" aria-label="Thumbs up" />{f.thumbsUp}</span>}
           {f.thumbsDown > 0 && <span className="inline-flex items-center gap-1"><ThumbsDown className="size-3.5" aria-label="Thumbs down" />{f.thumbsDown}</span>}
+        </div>
+      )}
+      {isAdmin && canEdit && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {f.state === 'open' ? (
+            <>
+              <Button pending={setState.isPending} onClick={() => setState.mutate('fixed')}>Mark as fixed</Button>
+              <Button pending={setState.isPending} onClick={() => setState.mutate('dismissed')}>Dismiss</Button>
+            </>
+          ) : (
+            <Button pending={setState.isPending} onClick={() => setState.mutate('open')}>Reopen</Button>
+          )}
+          <ErrorNote error={setState.error} />
         </div>
       )}
     </Card>

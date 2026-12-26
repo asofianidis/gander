@@ -12,7 +12,7 @@ namespace Gander.Api.Reviews;
 
 /// <summary>Runs one review from start to finish.</summary>
 public class ReviewRunner(
-    GanderDb db, GitHubClient github, IAiClientFactory ai, SecretProtector secrets, ReviewSignal signal, SpendBudget budget,
+    GanderDb db, GitHubClient github, IAiClientFactory ai, SecretProtector secrets, ReviewSignal signal, SpendBudget budget, FindingTracker tracker,
     RunningReviews running, IConfiguration config, ILogger<ReviewRunner> log)
 {
     // Roughly 60-80K tokens. Models find more in a few focused passes than in one enormous one.
@@ -138,11 +138,11 @@ public class ReviewRunner(
         await db.SaveChangesAsync(ct);
 
         var changed = await ChangedSinceLastReviewAsync(review, ct);
-        var (batches, skipped, unchanged) = await CollectAsync(repo, pull, changed, ct);
+        var (batches, skipped, unchanged, paths) = await CollectAsync(repo, pull, changed, ct);
 
-        var previous = review.DryRun ? [] : await db.Findings.AsNoTracking()
+        var previous = review.DryRun ? [] : await db.Findings.Include(f => f.Review)
             .Where(f => f.Review.RepositoryId == repo.Id && f.Review.PrNumber == review.PrNumber && !f.Review.DryRun
-                        && f.ReviewId != review.Id && f.Review.Status == ReviewStatus.Completed)
+                        && f.ReviewId != review.Id && f.Review.Status == ReviewStatus.Completed && f.State != FindingState.Fixed)
             .OrderByDescending(f => f.Id).Take(100).ToListAsync(ct);
 
         var results = new List<ModelReview>();
@@ -193,6 +193,21 @@ public class ReviewRunner(
             : skipped.Any(f => f.Missed) ? "None of the changed files could be reviewed." : "There is nothing to review here. Every changed file is ignored or binary."
             : string.Join("\n\n", results.Select(r => r.Summary.Trim()));
 
+        var reviewed = batches.SelectMany(b => b).Select(f => f.Diff.Path).Except(skipped.Select(f => f.Path)).ToHashSet();
+        var resolved = results.SelectMany(r => r.Resolved ?? []).ToHashSet();
+        var earlier = previous.Where(f => f.State == FindingState.Open).ToList();
+        // A file that is no longer part of the pull request takes its problems with it.
+        var gone = earlier.Where(f => paths?.Contains(f.Path) == false || (reviewed.Contains(f.Path) && resolved.Contains(f.Id))).ToList();
+        earlier = earlier.Except(gone).ToList();
+        // The model only judged what it was shown, so an open problem elsewhere still counts.
+        RiskLevel? floor = earlier.Select(f => (Severity?)f.Severity).Max() switch
+        {
+            Severity.Critical => RiskLevel.High,
+            Severity.Major => RiskLevel.Medium,
+            _ => null,
+        };
+        if (floor is not null && !(review.Risk >= floor)) review.Risk = floor;
+
         var files = batches.SelectMany(b => b).ToDictionary(f => f.Diff.Path, f => f.Diff);
         var eligible = results.SelectMany(r => r.Findings)
             .Where(f => files.ContainsKey(f.Path) && f.Severity >= repo.MinSeverity)
@@ -223,7 +238,8 @@ public class ReviewRunner(
             var quiet = review.Findings.Count == 0 && skipped.All(f => !f.Missed) && review.Trigger == ReviewTrigger.Push
                 && await db.Reviews.AnyAsync(r => r.RepositoryId == repo.Id && r.PrNumber == review.PrNumber && r.GitHubReviewId != null, ct);
             if (!quiet)
-                await PostAsync(review, repo, files, eligible.Count - review.Findings.Count, ct);
+                await PostAsync(review, repo, files, eligible.Count - review.Findings.Count, earlier, gone.Count, ct);
+            if (gone.Count > 0) await tracker.SetStateAsync(gone, FindingState.Fixed, review.HeadSha, ct);
         }
         review.Status = ReviewStatus.Completed;
 
@@ -314,7 +330,7 @@ public class ReviewRunner(
     }
 
     /// <summary>Gathers the files to review and packs them into as few model calls as fit.</summary>
-    private async Task<(List<List<ReviewFile>> Batches, List<SkippedFile> Skipped, List<string> Unchanged)> CollectAsync(
+    private async Task<(List<List<ReviewFile>> Batches, List<SkippedFile> Skipped, List<string> Unchanged, HashSet<string>? Paths)> CollectAsync(
         Repository repo, GhPull pull, HashSet<string>? changed, CancellationToken ct)
     {
         var ignore = new IgnoreFilter(repo.IgnorePaths);
@@ -323,7 +339,10 @@ public class ReviewRunner(
         var unchanged = new List<string>();
         var room = 0;
 
-        foreach (var file in await github.ListFilesAsync(repo, pull.Number, ct))
+        var all = await github.ListFilesAsync(repo, pull.Number, ct);
+        // GitHub lists at most 3,000 files, and then a missing one means nothing.
+        var paths = all.Count >= 3000 ? null : all.SelectMany(f => new[] { f.Filename, f.PreviousFilename }).OfType<string>().ToHashSet();
+        foreach (var file in all)
         {
             if (changed?.Contains(file.Filename) == false) { unchanged.Add(file.Filename); continue; }
             if (ignore.IsIgnored(file.Filename)) { Skip(SkipReason.Ignored); continue; }
@@ -354,13 +373,14 @@ public class ReviewRunner(
 
             void Skip(SkipReason reason) => skipped.Add(new SkippedFile(reason, file.Filename));
         }
-        return (batches, skipped, unchanged);
+        return (batches, skipped, unchanged, paths);
     }
 
-    private async Task PostAsync(Review review, Repository repo, Dictionary<string, DiffFile> files, int omitted, CancellationToken ct)
+    private async Task PostAsync(Review review, Repository repo, Dictionary<string, DiffFile> files, int omitted,
+        List<Finding> earlier, int fixedCount, CancellationToken ct)
     {
         var inline = review.Findings.Where(f => files[f.Path].CanComment(f.StartLine, f.Line)).ToList();
-        var request = new GhCreateReview(review.HeadSha, ReviewComment.Summary(review, review.Findings, review.Findings.Except(inline).ToList(), omitted),
+        var request = new GhCreateReview(review.HeadSha, ReviewComment.Summary(review, review.Findings, review.Findings.Except(inline).ToList(), omitted, earlier, fixedCount),
             "COMMENT",
             inline.Select(f => new GhReviewComment(f.Path, f.Line!.Value, "RIGHT", ReviewComment.Inline(f),
                 f.StartLine, f.StartLine is null ? null : "RIGHT")).ToList());
@@ -373,7 +393,7 @@ public class ReviewRunner(
             // One comment GitHub cannot place rejects the whole review. Losing the placement beats losing the review.
             log.LogWarning(e, "Review {ReviewId}: posting inline comments failed, posting one comment instead", review.Id);
             foreach (var f in inline) f.Suggestion = null;
-            request = request with { Body = ReviewComment.Summary(review, review.Findings, review.Findings, omitted), Comments = [] };
+            request = request with { Body = ReviewComment.Summary(review, review.Findings, review.Findings, omitted, earlier, fixedCount), Comments = [] };
             review.GitHubReviewId = (await github.CreateReviewAsync(repo, review.PrNumber, request, ct)).Id;
             return;
         }

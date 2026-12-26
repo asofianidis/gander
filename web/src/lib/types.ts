@@ -6,6 +6,7 @@ export type Risk = 'low' | 'medium' | 'high'
 export type ReviewStatus = 'queued' | 'running' | 'completed' | 'failed' | 'superseded' | 'cancelled' | 'skipped'
 export type ReviewTrigger = 'opened' | 'push' | 'command' | 'manual'
 
+export type FindingState = 'open' | 'fixed' | 'dismissed'
 export type SkipReason = 'ignored' | 'noText' | 'tooLarge' | 'overLimit' | 'failed' | 'budget'
 
 export interface User {
@@ -159,6 +160,8 @@ export interface Finding {
   commentUrl: string | null
   thumbsUp: number
   thumbsDown: number
+  state: FindingState
+  fixedInSha: string | null
 }
 
 export interface ReviewDetail {
@@ -179,6 +182,8 @@ export interface ReviewDetail {
   attempts: number
   nextAttemptAt: string | null
   findings: Finding[]
+  /** Still open from earlier reviews of the same pull request. */
+  earlierFindings: Finding[]
   otherReviews: ReviewItem[]
 }
 
@@ -202,6 +207,7 @@ export interface Totals {
   outputTokens: number
   thumbsUp: number
   thumbsDown: number
+  fixed: number
 }
 
 export type DayPoint = { date: string; reviews: number; costUsd: number } & Record<Severity, number>
@@ -221,6 +227,8 @@ export interface Analytics {
     costUsd: number | null
     thumbsUp: number
     thumbsDown: number
+    findings: number
+    fixed: number
   }[]
   prompts: {
     promptId: number | null
@@ -230,5 +238,7 @@ export interface Analytics {
     findingsPerReview: number
     thumbsUp: number
     thumbsDown: number
+    findings: number
+    fixed: number
   }[]
 }
