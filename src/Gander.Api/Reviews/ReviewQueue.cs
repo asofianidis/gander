@@ -1,0 +1,83 @@
+using Gander.Api.Data;
+using Gander.Api.GitHub;
+using Microsoft.EntityFrameworkCore;
+
+namespace Gander.Api.Reviews;
+
+/// <summary>Wakes the workers when there is something new to do.</summary>
+public class ReviewSignal
+{
+    private readonly SemaphoreSlim _semaphore = new(0);
+    public void Set() => _semaphore.Release();
+    public Task WaitAsync(TimeSpan timeout, CancellationToken ct) => _semaphore.WaitAsync(timeout, ct);
+}
+
+/// <summary>Decides which pull requests get reviewed. The queue itself is the Reviews table, so it survives restarts.</summary>
+public class ReviewQueue(GanderDb db, ReviewSignal signal)
+{
+    // GitHub can deliver the same webhook twice at once, and a poll can overlap with a webhook.
+    private static readonly SemaphoreSlim Lock = new(1, 1);
+
+    /// <summary>Queues a review for an opened or updated pull request if the repository's settings call for one.</summary>
+    public async Task<Review?> EnqueueAutomaticAsync(Repository repo, GhPull pull, CancellationToken ct)
+    {
+        if (!repo.Enabled || pull.State != "open") return null;
+        if (pull.Draft && !repo.ReviewDrafts) return null;
+        if (pull.User.Type == "Bot" && !repo.ReviewBots) return null;
+        if (repo.CollaboratorsOnly && !IsCollaborator(pull.AuthorAssociation)) return null;
+
+        await Lock.WaitAsync(ct);
+        try
+        {
+            var earlier = await db.Reviews.Where(r => r.RepositoryId == repo.Id && r.PrNumber == pull.Number && !r.DryRun)
+                .Select(r => r.HeadSha).ToListAsync(ct);
+            if (earlier.Contains(pull.Head.Sha) || (earlier.Count > 0 && !repo.ReviewOnPush)) return null;
+            return await AddAsync(repo, pull, earlier.Count > 0 ? ReviewTrigger.Push : ReviewTrigger.Opened, false, null, ct);
+        }
+        finally
+        {
+            Lock.Release();
+        }
+    }
+
+    /// <summary>Queues a review someone asked for, whatever the repository's settings.</summary>
+    public async Task<Review> EnqueueRequestedAsync(
+        Repository repo, GhPull pull, ReviewTrigger trigger, bool dryRun, int? promptId, CancellationToken ct)
+    {
+        await Lock.WaitAsync(ct);
+        try { return await AddAsync(repo, pull, trigger, dryRun, promptId, ct); }
+        finally { Lock.Release(); }
+    }
+
+    public static bool IsCollaborator(string association) => association is "OWNER" or "MEMBER" or "COLLABORATOR";
+
+    private async Task<Review> AddAsync(Repository repo, GhPull pull, ReviewTrigger trigger, bool dryRun, int? promptId, CancellationToken ct)
+    {
+        if (!dryRun)
+        {
+            // Only the newest version of a pull request is worth reviewing.
+            await db.Reviews.Where(r => r.RepositoryId == repo.Id && r.PrNumber == pull.Number && !r.DryRun && r.Status == ReviewStatus.Queued)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReviewStatus.Superseded), ct);
+        }
+
+        var review = new Review
+        {
+            RepositoryId = repo.Id,
+            PrNumber = pull.Number,
+            PrTitle = pull.Title,
+            PrAuthor = pull.User.Login,
+            PrUrl = pull.HtmlUrl,
+            HeadSha = pull.Head.Sha,
+            Additions = pull.Additions,
+            Deletions = pull.Deletions,
+            Trigger = trigger,
+            DryRun = dryRun,
+            PromptId = promptId,
+            Status = ReviewStatus.Queued,
+        };
+        db.Reviews.Add(review);
+        await db.SaveChangesAsync(ct);
+        signal.Set();
+        return review;
+    }
+}

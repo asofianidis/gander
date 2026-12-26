@@ -6,6 +6,7 @@ using Gander.Api.Auth;
 using Gander.Api.Data;
 using Gander.Api.GitHub;
 using Gander.Api.Infrastructure;
+using Gander.Api.Reviews;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
@@ -35,6 +36,12 @@ services.AddMemoryCache();
 services.AddHttpClient<GitHubClient>();
 services.AddScoped<GitHubConnection>();
 services.AddSingleton<IAiClientFactory, AiClientFactory>();
+services.AddSingleton<ReviewSignal>();
+services.AddScoped<ReviewQueue>();
+services.AddScoped<ReviewRunner>();
+services.AddHostedService<ReviewWorker>();
+services.AddSingleton<PullRequestPoller>();
+services.AddHostedService(sp => sp.GetRequiredService<PullRequestPoller>());
 
 services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false)));
@@ -89,6 +96,8 @@ api.MapUsers();
 api.MapGitHub();
 api.MapRepositories();
 api.MapProviders();
+api.MapPrompts();
+api.MapReviews();
 
 app.Map("/api/{**path}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
