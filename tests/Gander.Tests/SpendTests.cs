@@ -61,23 +61,44 @@ public class SpendTests
     }
 
     [Fact]
-    public async Task A_push_stops_the_review_it_replaces_before_the_next_part()
+    public async Task A_push_stops_the_review_it_replaces()
     {
         await using var app = new GanderFactory();
         await app.CreateReadyAsync();
         app.GitHub.AddPull(1);
-        app.GitHub.Files[1] = [File("a.cs", 150_000), File("b.cs", 150_000)];
+        app.GitHub.Files[1] = [File("a.cs")];
         var started = new TaskCompletionSource();
-        var release = new TaskCompletionSource();
-        app.Ai.Reply = async _ => { started.TrySetResult(); await release.Task; return FakeAi.Clean; };
+        app.Ai.Stall = async ct => { if (started.TrySetResult()) await Task.Delay(Timeout.Infinite, ct); };
         await SendAsync(app);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         app.GitHub.AddPull(1, "sha2");
-        app.GitHub.Files[1] = [File("a.cs")];
         await SendAsync(app, "synchronize");
-        release.SetResult();
-        Assert.Equal([ReviewStatus.Superseded, ReviewStatus.Completed], (await app.DrainAsync()).Select(r => r.Status));
-        Assert.Equal(2, app.Ai.Requests.Count); // Three without stopping early.
+        Assert.Equal([(ReviewStatus.Superseded, null), (ReviewStatus.Completed, 6)], (await app.DrainAsync()).Select(r => (r.Status, (double?)r.CostUsd is 0 ? null : r.CostUsd)));
+        Assert.Single(app.GitHub.Reviews);
+    }
+
+    [Fact]
+    public async Task Answers_that_cannot_be_used_still_count()
+    {
+        await using var app = new GanderFactory();
+        await app.CreateReadyAsync();
+        app.GitHub.AddPull(1);
+        app.GitHub.Files[1] = [File("a.cs")];
+        app.Ai.Reply = r => throw new AiException("Out of output tokens.", billed: new AiReply("", r.Model, 1_000_000, 100_000));
+        await SendAsync(app);
+        var review = Assert.Single(await app.DrainAsync());
+        Assert.Equal((ReviewStatus.Failed, 6, 1_000_000), (review.Status, review.CostUsd, review.InputTokens));
+    }
+
+    [Fact]
+    public void A_review_that_is_being_posted_cannot_be_cancelled()
+    {
+        var running = new RunningReviews();
+        using var source = new CancellationTokenSource();
+        running.Add(1, source);
+        Assert.True(running.Commit(1));
+        Assert.False(running.Cancel(1));
+        Assert.False(source.IsCancellationRequested);
     }
 
     [Fact]

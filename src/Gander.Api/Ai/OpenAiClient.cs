@@ -32,13 +32,13 @@ public partial class OpenAiClient : IAiClient
         ChatCompletion completion = await _client.GetChatClient(request.Model).CompleteChatAsync(
             [new SystemChatMessage(request.System), new UserChatMessage(request.User)], options, ct);
 
-        if (!string.IsNullOrEmpty(completion.Refusal) || completion.FinishReason == ChatFinishReason.ContentFilter)
-            throw new AiException("The model declined to review this change.");
-        if (completion.FinishReason == ChatFinishReason.Length)
-            throw new AiException("The model ran out of output tokens before finishing. Try a lower effort or a smaller pull request.");
-
-        return new AiReply(string.Concat(completion.Content.Select(c => c.Text)), completion.Model ?? request.Model,
+        var reply = new AiReply(string.Concat(completion.Content.Select(c => c.Text)), completion.Model ?? request.Model,
             completion.Usage?.InputTokenCount ?? 0, completion.Usage?.OutputTokenCount ?? 0);
+        if (!string.IsNullOrEmpty(completion.Refusal) || completion.FinishReason == ChatFinishReason.ContentFilter)
+            throw new AiException("The model declined to review this change.", billed: reply);
+        if (completion.FinishReason == ChatFinishReason.Length)
+            throw new AiException("The model ran out of output tokens before finishing. Try a lower effort or a smaller pull request.", billed: reply);
+        return reply;
     });
 
     public Task<List<AiModelInfo>> ListModelsAsync(CancellationToken ct) => GuardAsync(async () =>

@@ -50,14 +50,14 @@ public class BedrockAiClient(AiCredentials credentials) : IAiClient
             response = await client.ConverseAsync(converse, ct);
         }
 
-        if (response.StopReason == StopReason.Max_tokens)
-            throw new AiException("The model ran out of output tokens before finishing. Try a model with a larger output limit.");
-        if (response.StopReason != StopReason.End_turn && response.StopReason != StopReason.Stop_sequence)
-            throw new AiException($"The model stopped early ({response.StopReason}).");
-
         // Reasoning arrives as separate blocks without text.
-        var text = string.Concat(response.Output.Message.Content.Select(b => b.Text));
-        return new AiReply(text, request.Model, response.Usage?.InputTokens ?? 0, response.Usage?.OutputTokens ?? 0);
+        var text = string.Concat((response.Output?.Message?.Content ?? []).Select(b => b.Text));
+        var reply = new AiReply(text, request.Model, response.Usage?.InputTokens ?? 0, response.Usage?.OutputTokens ?? 0);
+        if (response.StopReason == StopReason.Max_tokens)
+            throw new AiException("The model ran out of output tokens before finishing. Try a model with a larger output limit.", billed: reply);
+        if (response.StopReason != StopReason.End_turn && response.StopReason != StopReason.Stop_sequence)
+            throw new AiException($"The model stopped early ({response.StopReason}).", billed: reply);
+        return reply;
     });
 
     /// <summary>

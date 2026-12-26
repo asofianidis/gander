@@ -16,7 +16,7 @@ public class ReviewSignal
 public record ComparedSetup(int PromptId, int ProviderId, string Model);
 
 /// <summary>Decides which pull requests get reviewed. The queue itself is the Reviews table, so it survives restarts.</summary>
-public class ReviewQueue(GanderDb db, ReviewSignal signal, CheckRuns checks)
+public class ReviewQueue(GanderDb db, ReviewSignal signal, RunningReviews running, CheckRuns checks)
 {
     // GitHub can deliver the same webhook twice at once, and a poll can overlap with a webhook.
     private static readonly SemaphoreSlim Lock = new(1, 1);
@@ -95,6 +95,12 @@ public class ReviewQueue(GanderDb db, ReviewSignal signal, CheckRuns checks)
         var review = Create(repo, pull, trigger, dryRun, promptId);
         db.Reviews.Add(review);
         await db.SaveChangesAsync(ct);
+        if (!dryRun)
+        {
+            // Stopping it now saves the rest of its cost. Its result would be thrown away.
+            foreach (var id in await db.Reviews.Where(r => r.RepositoryId == repo.Id && r.PrNumber == pull.Number && !r.DryRun && r.Status == ReviewStatus.Running)
+                .Select(r => r.Id).ToListAsync(ct)) running.Cancel(id);
+        }
         signal.Set();
         return review;
     }

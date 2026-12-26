@@ -57,6 +57,11 @@ public class AnthropicAiClient : IAiClient
             parameters = parameters with { Betas = ["server-side-fallback-2026-07-01"], Fallbacks = new Default() };
 
         var message = await _client.Beta.Messages.CreateStreaming(parameters, ct).Aggregate();
+        // An earlier text block can hold unfinished JSON, so read the last one.
+        var text = message.Content.Select(b => b.Value).OfType<BetaTextBlock>().LastOrDefault()?.Text ?? "";
+        var usage = message.Usage;
+        var reply = new AiReply(text, message.Model.Raw(),
+            usage.InputTokens + (usage.CacheReadInputTokens ?? 0) + (usage.CacheCreationInputTokens ?? 0), usage.OutputTokens);
         var stop = message.StopReason?.Raw();
         if (stop != "end_turn")
         {
@@ -66,14 +71,9 @@ public class AnthropicAiClient : IAiClient
                 "max_tokens" => "The model ran out of output tokens before finishing. Try a lower effort or a smaller pull request.",
                 "schema_enforcement_failed" => "The model could not produce a valid review. Retry it.",
                 _ => $"The model stopped early ({stop}).",
-            });
+            }, billed: reply);
         }
-
-        // An earlier text block can hold unfinished JSON, so read the last one.
-        var text = message.Content.Select(b => b.Value).OfType<BetaTextBlock>().LastOrDefault()?.Text ?? "";
-        var usage = message.Usage;
-        return new AiReply(text, message.Model.Raw(),
-            usage.InputTokens + (usage.CacheReadInputTokens ?? 0) + (usage.CacheCreationInputTokens ?? 0), usage.OutputTokens);
+        return reply;
     });
 
     public Task<List<AiModelInfo>> ListModelsAsync(CancellationToken ct) => GuardAsync(async () =>
