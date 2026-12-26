@@ -18,7 +18,7 @@ var services = builder.Services;
 static string DataDir(IServiceProvider sp)
 {
     var env = sp.GetRequiredService<IHostEnvironment>();
-    var dir = Path.GetFullPath(sp.GetRequiredService<IConfiguration>()["DataDir"] ?? "data", env.ContentRootPath);
+    var dir = Path.GetFullPath(sp.GetRequiredService<IConfiguration>()["DataDir"] ?? ".data", env.ContentRootPath);
     return Directory.CreateDirectory(dir).FullName;
 }
 

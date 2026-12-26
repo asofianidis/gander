@@ -1,0 +1,212 @@
+namespace Gander.Api.Data;
+
+public enum UserRole { Admin, Member }
+public enum ProviderKind { Anthropic, OpenAI, Bedrock }
+public enum ReviewTrigger { Opened, Push, Command, Manual }
+public enum ReviewStatus { Queued, Running, Completed, Failed, Superseded }
+public enum RiskLevel { Low, Medium, High }
+
+/// <summary>Ordered from least to most severe so it can be compared against a threshold.</summary>
+public enum Severity { Nit, Minor, Major, Critical }
+public enum FindingCategory { Bug, Security, Performance, Reliability, Maintainability, Testing, Documentation, Style }
+
+public class User
+{
+    public int Id { get; set; }
+    public required string Email { get; set; }
+    public required string Name { get; set; }
+    public string PasswordHash { get; set; } = "";
+    public UserRole Role { get; set; }
+
+    /// <summary>Changes whenever the password does, which signs out every other session.</summary>
+    public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Single row of instance-wide settings.</summary>
+public class InstanceSettings
+{
+    public const int SingletonId = 1;
+    public int Id { get; set; } = SingletonId;
+    public string? PublicUrl { get; set; }
+    public bool PollingEnabled { get; set; }
+    public int PollIntervalMinutes { get; set; } = 5;
+}
+
+/// <summary>The GitHub App this instance acts as. There is at most one.</summary>
+public class GitHubApp
+{
+    public int Id { get; set; }
+    public long AppId { get; set; }
+    public required string Slug { get; set; }
+    public required string Name { get; set; }
+    public required string OwnerLogin { get; set; }
+    public required string HtmlUrl { get; set; }
+    public required string EncryptedPrivateKey { get; set; }
+    public string? EncryptedWebhookSecret { get; set; }
+    public bool WebhookActive { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class Installation
+{
+    public int Id { get; set; }
+    public long GitHubId { get; set; }
+    public required string AccountLogin { get; set; }
+    public required string AccountType { get; set; }
+    public string? AvatarUrl { get; set; }
+    public bool Suspended { get; set; }
+    public List<Repository> Repositories { get; set; } = [];
+}
+
+public class Repository
+{
+    public int Id { get; set; }
+    public long GitHubId { get; set; }
+    public int InstallationId { get; set; }
+    public Installation Installation { get; set; } = null!;
+    public required string FullName { get; set; }
+    public bool Private { get; set; }
+    public string DefaultBranch { get; set; } = "main";
+
+    /// <summary>False once the app loses access. The row stays so review history survives.</summary>
+    public bool Accessible { get; set; } = true;
+
+    public bool Enabled { get; set; }
+    public DateTime? EnabledAt { get; set; }
+
+    public int? PromptId { get; set; }
+    public Prompt? Prompt { get; set; }
+    public int? ProviderId { get; set; }
+    public AiProvider? Provider { get; set; }
+    public string? Model { get; set; }
+
+    public bool ReviewOnPush { get; set; } = true;
+    public bool ReviewDrafts { get; set; }
+    public bool ReviewBots { get; set; }
+    public bool CollaboratorsOnly { get; set; }
+    public bool IncludeFileContext { get; set; } = true;
+    public Severity MinSeverity { get; set; } = Severity.Minor;
+    public int MaxComments { get; set; } = 20;
+
+    /// <summary>Newline-separated globs.</summary>
+    public string IgnorePaths { get; set; } = "";
+}
+
+public class Prompt
+{
+    public int Id { get; set; }
+    public required string Name { get; set; }
+    public string Description { get; set; } = "";
+    public bool IsDefault { get; set; }
+    public int CurrentVersion { get; set; } = 1;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    public List<PromptVersion> Versions { get; set; } = [];
+}
+
+public class PromptVersion
+{
+    public int Id { get; set; }
+    public int PromptId { get; set; }
+    public int Version { get; set; }
+    public required string Content { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class AiProvider
+{
+    public int Id { get; set; }
+    public required string Name { get; set; }
+    public ProviderKind Kind { get; set; }
+    public bool IsDefault { get; set; }
+    public required string DefaultModel { get; set; }
+
+    /// <summary>API key, or the AWS secret access key. Null for Bedrock on the default credential chain.</summary>
+    public string? EncryptedSecret { get; set; }
+    public string? EncryptedSessionToken { get; set; }
+    public string? AwsAccessKeyId { get; set; }
+    public string? Region { get; set; }
+    public string? BaseUrl { get; set; }
+
+    /// <summary>Reasoning effort for providers that support it. Null leaves the model's own default.</summary>
+    public string? Effort { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>USD per million tokens, used to estimate review cost.</summary>
+public class ModelPrice
+{
+    public int Id { get; set; }
+    public required string Model { get; set; }
+    public double InputPerMillion { get; set; }
+    public double OutputPerMillion { get; set; }
+}
+
+public class Review
+{
+    public int Id { get; set; }
+    public int RepositoryId { get; set; }
+    public Repository Repository { get; set; } = null!;
+
+    public int PrNumber { get; set; }
+    public required string PrTitle { get; set; }
+    public required string PrAuthor { get; set; }
+    public required string PrUrl { get; set; }
+    public required string HeadSha { get; set; }
+    public int Additions { get; set; }
+    public int Deletions { get; set; }
+    public int FilesReviewed { get; set; }
+    public int FilesSkipped { get; set; }
+
+    public ReviewTrigger Trigger { get; set; }
+    public ReviewStatus Status { get; set; }
+
+    /// <summary>Runs the model but posts nothing to GitHub. Used to try out prompts.</summary>
+    public bool DryRun { get; set; }
+
+    public int? PromptId { get; set; }
+    public Prompt? Prompt { get; set; }
+    public int? PromptVersion { get; set; }
+    public int? ProviderId { get; set; }
+    public AiProvider? Provider { get; set; }
+    public ProviderKind? ProviderKind { get; set; }
+    public string? Model { get; set; }
+
+    public string? Summary { get; set; }
+    public RiskLevel? Risk { get; set; }
+    public string? Error { get; set; }
+    public long? GitHubReviewId { get; set; }
+
+    public long InputTokens { get; set; }
+    public long OutputTokens { get; set; }
+
+    /// <summary>Null when no price is configured for the model.</summary>
+    public double? CostUsd { get; set; }
+
+    public DateTime QueuedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? StartedAt { get; set; }
+    public DateTime? CompletedAt { get; set; }
+
+    public List<Finding> Findings { get; set; } = [];
+}
+
+public class Finding
+{
+    public int Id { get; set; }
+    public int ReviewId { get; set; }
+    public Review Review { get; set; } = null!;
+    public required string Path { get; set; }
+    public int? StartLine { get; set; }
+    public int? Line { get; set; }
+    public Severity Severity { get; set; }
+    public FindingCategory Category { get; set; }
+    public required string Title { get; set; }
+    public required string Body { get; set; }
+    public string? Suggestion { get; set; }
+
+    /// <summary>Set when the finding was posted as an inline comment.</summary>
+    public long? GitHubCommentId { get; set; }
+    public int ThumbsUp { get; set; }
+    public int ThumbsDown { get; set; }
+}

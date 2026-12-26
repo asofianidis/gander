@@ -8,8 +8,7 @@ obj/
 node_modules/
 dist/
 coverage/
-/data/
-src/Gander.Api/data/
+.data/
 src/Gander.Api/wwwroot/
 *.db
 *.db-shm
