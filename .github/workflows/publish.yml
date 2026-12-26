@@ -1,18 +1,54 @@
 name: Publish
 
 on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to raise
+        type: choice
+        options: [patch, minor, major]
+        default: patch
   push:
     tags: ["v*.*.*"]
 
 permissions:
-  contents: read
+  contents: write
   packages: write
+
+# Two runs at once would pick the same version.
+concurrency:
+  group: publish
 
 jobs:
   image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Brings the tags, which the next version is worked out from.
+      - name: Choose the version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            next=$GITHUB_REF_NAME
+          elif [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            echo "::error::Run this from $DEFAULT_BRANCH."
+            exit 1
+          else
+            latest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+            IFS=. read -r major minor patch <<< "${latest#v}"
+            case "${latest:+$BUMP}" in
+              major) next=v$((major + 1)).0.0 ;;
+              minor) next=v$major.$((minor + 1)).0 ;;
+              patch) next=v$major.$minor.$((patch + 1)) ;;
+              *) next=v1.0.0 ;; # Nothing has been released yet.
+            esac
+          fi
+          echo "tag=$next" >> "$GITHUB_OUTPUT"
+          echo "Publishing $next" >> "$GITHUB_STEP_SUMMARY"
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
@@ -26,8 +62,8 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{version}},value=${{ steps.version.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ steps.version.outputs.tag }}
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -35,3 +71,10 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      # Last, so a failed build does not use up a version. A tag made this way does not start the workflow again.
+      - name: Tag the commit and create the release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes

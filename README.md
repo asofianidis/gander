@@ -180,7 +180,7 @@ The database is upgraded on start.
 
 ### Releases
 
-Pushing a tag such as `v1.2.3` builds an image for amd64 and arm64 and publishes it as `ghcr.io/asofianidis/gander`. To run a released version instead of building it, use `docker compose pull` and then `docker compose up -d --no-build`.
+To publish a release, open **Actions > Publish** on GitHub, press **Run workflow** and choose whether to raise the patch, minor or major version. It works out the next number, starting at `v1.0.0`, publishes an image for amd64 and arm64 as `ghcr.io/asofianidis/gander`, and creates a GitHub release with notes. Pushing a tag such as `v1.2.3` also publishes an image, for when you want to pick the number yourself. To run a released version instead of building it, use `docker compose pull` and then `docker compose up -d --no-build`.
 
 ## Development
 
