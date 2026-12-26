@@ -290,6 +290,7 @@ public class Finding
     public string? FixedInSha { get; set; }
     public int ThumbsUp { get; set; }
     public int ThumbsDown { get; set; }
+    public List<ThreadReply> Replies { get; set; } = [];
 }
 
 /// <summary>Somebody's reply to a finding on GitHub, for Gander to answer.</summary>

@@ -34,6 +34,7 @@ public class FakeGitHub
 
     /// <summary>New bodies of edited comments on code, by comment id.</summary>
     public ConcurrentDictionary<long, string> Edits { get; } = new();
+    public ConcurrentQueue<string> Reactions { get; } = new();
     public ConcurrentQueue<string> ResolvedThreads { get; } = new();
 
     /// <summary>Commit and conclusion of each check run, in order. Null while in progress.</summary>
@@ -105,7 +106,11 @@ public class FakeGitHub
             if (path == "/app/installations") return Ok(new[] { new GhInstallation(10, Owner, null, hub.Permissions, hub.Events) });
             if (path.EndsWith("/access_tokens")) return Ok(new GhToken("tok", DateTime.UtcNow.AddHours(1)));
             if (path == "/installation/repositories") return Ok(new GhInstallationRepositories(hub.Repositories));
-            if (path.EndsWith("/reactions")) return Ok(new { id = 1 });
+            if (path.EndsWith("/reactions"))
+            {
+                hub.Reactions.Enqueue((await request.Content!.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("content").GetString()!);
+                return Ok(new { id = 1 });
+            }
             if ((m = Regex.Match(path, "/compare/(.+)$")).Success)
                 return hub.Comparisons.TryGetValue(m.Groups[1].Value, out var changed)
                     ? Ok(new GhComparison("ahead", changed.Select(f => new GhFile(f, "modified", 1, 0, null, null)).ToList()))

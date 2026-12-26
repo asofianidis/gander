@@ -1,6 +1,8 @@
+using System.Net.Http.Json;
 using Gander.Api.Ai;
 using Gander.Api.Data;
 using Gander.Api.GitHub;
+using Gander.Api.Reviews;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gander.Tests;
@@ -112,5 +114,24 @@ public class ReplyTests
         await SayAsync(app, 2000, "Really?");
         Assert.Single(Answers(app));
         Assert.Null(await app.WithDbAsync(db => db.ThreadReplies.Select(r => r.Error).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task A_reply_that_failed_is_shown_and_can_be_answered_later()
+    {
+        await using var app = await WithFindingAsync();
+        app.Ai.Reply = _ => throw new AiException("Out of quota.");
+        await SayAsync(app, 2000, "Why?");
+        Assert.Equal("confused", app.GitHub.Reactions.Last());
+        var client = app.CreateClient();
+        (await client.PostAsJsonAsync("/api/auth/login", new { email = GanderFactory.Email, password = GanderFactory.Password })).EnsureSuccessStatusCode();
+        async Task<string?> ErrorAsync() => (await client.GetFromJsonAsync<ReviewDetail>("/api/reviews/1", GanderFactory.Json))!.Findings.Single().ReplyError;
+        Assert.Equal("Out of quota.", await ErrorAsync());
+
+        app.Ai.Reply = _ => Task.FromResult("""{"reply":"Because.","verdict":"keep"}""");
+        (await client.PostAsync("/api/findings/1/reply", null)).EnsureSuccessStatusCode();
+        for (var i = 0; i < 100 && await app.WithDbAsync(db => db.ThreadReplies.AnyAsync(r => !r.Done)); i++) await Task.Delay(20);
+        Assert.Single(Answers(app));
+        Assert.Null(await ErrorAsync());
     }
 }

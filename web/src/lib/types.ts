@@ -175,6 +175,8 @@ export interface Finding {
   thumbsDown: number
   state: FindingState
   fixedInSha: string | null
+  /** Why the last reply on GitHub got no answer. */
+  replyError: string | null
 }
 
 export interface ReviewDetail {
