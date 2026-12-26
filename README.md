@@ -54,6 +54,8 @@ If you connected GitHub with an earlier version of Gander, the GitHub page lists
 
 React to a comment with 👍 or 👎 to rate it. Gander reads reactions once an hour for two weeks.
 
+The model is shown recent findings that were dismissed or voted down in the repository, so it raises fewer like them. On public repositories only dismissals count, because anyone can react there.
+
 If GitHub or the model provider has a temporary problem, Gander tries again after 1, 4 and 16 minutes. If it still cannot finish, it says so on the pull request. Files it could not cover are listed in the review.
 
 ![A review with three findings](docs/review.png)

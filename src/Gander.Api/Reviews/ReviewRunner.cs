@@ -154,6 +154,8 @@ public class ReviewRunner(
                         && f.ReviewId != review.Id && f.Review.Status == ReviewStatus.Completed && f.State != FindingState.Fixed)
             .OrderByDescending(f => f.Id).Take(100).ToListAsync(ct);
 
+        var rejected = await RejectedAsync(review, ct);
+
         var results = new List<ModelReview>();
         review.FilesReviewed = 0;
         var checkpoint = review.Checkpoint is null ? [] : JsonSerializer.Deserialize<Dictionary<string, string>>(review.Checkpoint)!;
@@ -170,7 +172,7 @@ public class ReviewRunner(
             }
             var request = new AiRequest(model, ReviewPrompt.BuildSystem(prompt, About(repoConfig, guidelines, batches[i])),
                 ReviewPrompt.BuildUser(pull, repo.FullName, batches[i], previous, i + 1, batches.Count, review.SinceSha, unchanged,
-                    RelatedTo(batches[i], related)), ReviewPrompt.Schema, effort);
+                    RelatedTo(batches[i], related), rejected), ReviewPrompt.Schema, effort);
             try
             {
                 usedUp = usedUp || (i > 0 && await budget.IsUsedUpAsync(ct));
@@ -397,6 +399,21 @@ public class ReviewRunner(
             log.LogWarning(e, "Review {ReviewId}: could not look for related code", review.Id);
             return [];
         }
+    }
+
+    /// <summary>Recent findings in this repository that people dismissed or voted down.</summary>
+    private async Task<List<Finding>> RejectedAsync(Review review, CancellationToken ct)
+    {
+        var repo = review.Repository;
+        if (!repo.LearnFromFeedback) return [];
+        var since = DateTime.UtcNow.AddDays(-180);
+        // Anyone can react on a public repository, and that must not be a way to switch off kinds of findings.
+        var votes = repo.Private;
+        return await db.Findings.AsNoTracking()
+            .Where(f => f.Review.RepositoryId == repo.Id && f.Review.PrNumber != review.PrNumber && f.Review.QueuedAt >= since
+                && !f.Review.DryRun && f.Review.Status == ReviewStatus.Completed
+                && (f.State == FindingState.Dismissed || (votes && f.State == FindingState.Open && f.ThumbsDown > f.ThumbsUp)))
+            .OrderByDescending(f => f.Id).Take(20).ToListAsync(ct);
     }
 
     private static List<RelatedCode.Use> RelatedTo(List<ReviewFile> files, List<RelatedCode.Use> related)

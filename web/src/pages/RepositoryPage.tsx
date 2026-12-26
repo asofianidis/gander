@@ -123,6 +123,7 @@ function SettingsForm({ repo }: { repo: Repository }) {
             <div className="space-y-4 md:pt-7">
               <Toggle label="Send whole files" hint="Give the model each changed file in full, along with the diff. This finds more problems and uses more tokens." checked={form.includeFileContext} onChange={(v) => set('includeFileContext', v)} disabled={!isAdmin} />
               <Toggle label="Send code that uses what changed" hint="Search the rest of the repository for the names a pull request changes, so callers it breaks can be found." checked={form.includeRelatedCode} onChange={(v) => set('includeRelatedCode', v)} disabled={!isAdmin} />
+              <Toggle label="Learn from feedback" hint={`Tell the model which findings were dismissed${repo.private ? ' or voted down' : ''} here, so it leaves out similar ones.`} checked={form.learnFromFeedback} onChange={(v) => set('learnFromFeedback', v)} disabled={!isAdmin} />
               <Toggle label="Follow the repository's guidelines" hint="Add AGENTS.md, or CLAUDE.md if there is none, to the prompt." checked={form.includeGuidelines} onChange={(v) => set('includeGuidelines', v)} disabled={!isAdmin} />
             </div>
           </div>

@@ -69,6 +69,7 @@ export interface RepositorySettings {
   ignorePaths: string
   blockOn: Severity | null
   replyToComments: boolean
+  learnFromFeedback: boolean
 }
 
 export interface Repository {
