@@ -43,3 +43,12 @@ jobs:
       - run: curl --retry 20 --retry-delay 1 --retry-all-errors -fsS http://localhost:8080/healthz
       - run: docker compose exec gander dotnet Gander.Api.dll healthcheck
       - run: curl -fsS http://localhost:8080/ | grep -q '<title>Gander</title>'
+      - name: Back up, break the database, and restore it as the README says
+        run: |
+          curl -fsS http://localhost:8080/api/auth/setup -H 'content-type: application/json' -d '{"email":"a@example.com","name":"A","password":"correct-horse"}'
+          docker compose exec -T gander dotnet Gander.Api.dll backup > gander.tar.gz
+          docker compose stop
+          docker compose run --rm -T --entrypoint sh gander -c 'echo broken > /data/gander.db'
+          docker compose run --rm -T --entrypoint sh gander -c 'rm -f /data/gander.db* && tar xzf - -C /data' < gander.tar.gz
+          docker compose up -d
+          curl --retry 20 --retry-delay 1 --retry-all-errors -fsS http://localhost:8080/api/auth/status | grep '"needsSetup":false'

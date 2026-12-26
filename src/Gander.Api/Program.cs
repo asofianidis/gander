@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 if (args is ["healthcheck"]) return await HealthCheck.AskAsync();
+if (args is ["backup"]) return await Backup.RunAsync();
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddEnvironmentVariables("GANDER_");
