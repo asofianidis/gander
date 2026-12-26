@@ -34,6 +34,8 @@ public record GhReactions([property: System.Text.Json.Serialization.JsonProperty
     [property: System.Text.Json.Serialization.JsonPropertyName("-1")] int MinusOne);
 public record GhPostedComment(long Id, string Body, GhReactions? Reactions, long? InReplyToId = null, GhAccount? User = null);
 
+/// <summary>An issue a pull request says it closes.</summary>
+public record LinkedIssue(int Number, string Title, string Body);
 public record GhIssue(int Number, System.Text.Json.JsonElement? PullRequest);
 public record GhIssueComment(long Id, string Body, string AuthorAssociation, GhAccount? User, long? InReplyToId = null);
 public record GhWebhookPayload(

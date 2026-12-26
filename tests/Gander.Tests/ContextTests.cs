@@ -53,6 +53,28 @@ public class ContextTests
     }
 
     [Fact]
+    public async Task Linked_issues_are_shown_unless_they_are_in_another_repository()
+    {
+        await using var app = new GanderFactory();
+        app.GitHub.LinkedIssues = [("Acme/widgets", new(12, "Round totals", "Up to the cent." + new string('x', 5000))), ("acme/secret", new(3, "Launch plan", "Hidden."))];
+        await ReviewAsync(app);
+        var user = Assert.Single(app.Ai.Requests).User;
+        Assert.Contains("#12 Round totals\nUp to the cent.", user);
+        Assert.Contains("(cut short)", user);
+        Assert.DoesNotContain("Launch plan", user);
+        Assert.True(user.IndexOf("</linked_issues>") < user.IndexOf("</pull_request>"));
+    }
+
+    [Fact]
+    public async Task A_review_does_not_need_the_linked_issues()
+    {
+        await using var app = new GanderFactory();
+        app.GitHub.LinkedIssues = null;
+        Assert.Equal(ReviewStatus.Completed, (await ReviewAsync(app)).Status);
+        Assert.DoesNotContain("linked_issues", Assert.Single(app.Ai.Requests).User);
+    }
+
+    [Fact]
     public async Task An_invalid_repository_file_is_reported_and_ignored()
     {
         await using var app = new GanderFactory();
