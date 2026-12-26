@@ -1,0 +1,16 @@
+services:
+  gander:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - gander-data:/data
+    environment:
+      # Asked for when the first admin account is created. Set it if this instance is on the internet.
+      GANDER_SETUPTOKEN: ${GANDER_SETUPTOKEN:-}
+      # Set to true when running behind a reverse proxy that sets X-Forwarded-For and X-Forwarded-Proto.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: ${BEHIND_PROXY:-false}
+
+volumes:
+  gander-data:

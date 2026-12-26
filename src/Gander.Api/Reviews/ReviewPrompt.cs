@@ -82,7 +82,7 @@ public static class ReviewPrompt
     {
         var text = new StringBuilder();
         text.Append("<pull_request>\n")
-            .Append($"Repository: {repository}\nTitle: {pull.Title}\nAuthor: {pull.User.Login}\nMerging {pull.Head.Ref} into {pull.Base.Ref}\n");
+            .Append($"Repository: {repository}\nTitle: {pull.Title}\nAuthor: {pull.Author}\nMerging {pull.Head.Ref} into {pull.Base.Ref}\n");
         if (parts > 1) text.Append($"This is part {part} of {parts} of a large pull request. Review only the files shown here.\n");
         text.Append($"\n<description>\n{(string.IsNullOrWhiteSpace(pull.Body) ? "(none)" : pull.Body.Trim())}\n</description>\n");
 

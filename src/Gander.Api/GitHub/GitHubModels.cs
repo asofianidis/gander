@@ -12,8 +12,13 @@ public record GhToken(string Token, DateTime ExpiresAt);
 
 public record GhRef(string Sha, string Ref);
 public record GhPull(
-    int Number, string Title, string? Body, string State, bool Draft, string HtmlUrl, GhAccount User,
-    string AuthorAssociation, GhRef Head, GhRef Base, DateTime CreatedAt, int Additions, int Deletions);
+    int Number, string Title, string? Body, string State, bool Draft, string HtmlUrl, GhAccount? User,
+    string AuthorAssociation, GhRef Head, GhRef Base, DateTime CreatedAt, int Additions, int Deletions)
+{
+    /// <summary>GitHub sends no user for deleted accounts, and shows them as "ghost".</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Author => User?.Login ?? "ghost";
+}
 public record GhFile(string Filename, string Status, int Additions, int Deletions, string? Patch, string? PreviousFilename);
 
 public record GhReviewComment(string Path, int Line, string Side, string Body, int? StartLine, string? StartSide);

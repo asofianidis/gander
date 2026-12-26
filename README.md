@@ -1,5 +1,134 @@
 # Gander
 
-Self-hosted AI code review for GitHub pull requests. Bring your own model (Anthropic, OpenAI or AWS Bedrock), write your own review prompt, and keep your data on your own server.
+Self-hosted AI code review for GitHub pull requests. When a pull request opens, Gander sends the diff to the model you chose, with the prompt you wrote, and posts what it finds as inline comments.
 
-> Under construction. Setup instructions land with the first release.
+It runs on your server, with your own Anthropic, OpenAI or AWS Bedrock account. Code goes from GitHub to your server to your model provider, and nowhere else.
+
+![The overview dashboard, showing reviews, findings and spend per day](docs/overview.png)
+
+## What it does
+
+- **Reviews pull requests** with inline comments and suggested changes, and reviews again when new commits arrive without repeating itself.
+- **Uses your prompt.** Write one for the whole organization or one per repository. Every edit is a new version, and you can try a prompt on a real pull request without posting anything.
+- **Works with your models.** Anthropic, OpenAI, any OpenAI-compatible server, or anything in the Bedrock model catalog, chosen per repository.
+- **Shows how it is going.** Findings by severity and category, time, spend, and how often people found the comments helpful, by repository, model and prompt version.
+
+## Get started
+
+You need Docker with Compose.
+
+```bash
+git clone https://github.com/asofianidis/gander.git
+cd gander
+docker compose up -d --build
+```
+
+Open http://localhost:8080 and create the admin account. The checklist on the overview page covers the rest:
+
+1. **Connect GitHub.** Gander creates a private GitHub App on your account or organization. GitHub asks you to confirm.
+2. **Install the app** and choose which repositories it can see.
+3. **Add an AI provider** and pick a model.
+4. **Turn on a repository.** Pull requests opened from then on are reviewed.
+
+On a public server, set `GANDER_SETUPTOKEN` before the first start so nobody else can create the admin account.
+
+### Does it need a public address?
+
+No. With a public HTTPS address, GitHub notifies Gander and reviews start right away. On localhost or a private network, Gander checks for new pull requests every five minutes. It picks the right mode from the URL you enter when connecting GitHub, and you can change it in Settings.
+
+To move to a public address later, disconnect GitHub and connect it again with the new URL. Settings and history are kept.
+
+Behind a reverse proxy, set `BEHIND_PROXY=true` so sign-in limits and secure cookies work from the real client address. Only do this if the proxy is the only way in.
+
+## Using it
+
+Comment `/gander review` on a pull request to ask for a review. This works for anyone with access to the repository, and needs a public address.
+
+React to a comment with 👍 or 👎 to rate it. Gander reads reactions once an hour for two weeks.
+
+![A review with three findings](docs/review.png)
+
+## AI providers
+
+| Provider | What you need |
+| --- | --- |
+| Anthropic | An API key |
+| OpenAI | An API key. For Ollama, vLLM or another compatible server, set the base URL. The key is then optional |
+| AWS Bedrock | An access key, or an IAM role on the server. Model access must be granted in your AWS account |
+
+For Bedrock, the IAM policy needs these actions:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["bedrock:ListFoundationModels", "bedrock:ListInferenceProfiles", "bedrock:InvokeModel"],
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+Spend is an estimate based on the prices in Settings. Anthropic list prices are filled in. Add your own for other providers, or the review shows no cost.
+
+## Configuration
+
+Almost everything is set in the app. These environment variables cover the rest:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `GANDER_SETUPTOKEN` | none | Required to create the first admin account, when set |
+| `GANDER_MAXCONCURRENTREVIEWS` | `2` | Reviews that run at the same time |
+| `GANDER_DATADIR` | `/data` in Docker | Where the database and encryption keys live |
+| `GANDER_GITHUB__APIURL` | `https://api.github.com` | For GitHub Enterprise Server, `https://HOST/api/v3` |
+| `GANDER_GITHUB__WEBURL` | `https://github.com` | For GitHub Enterprise Server, `https://HOST` |
+
+## Security
+
+- API keys and the GitHub App's private key are encrypted in the database. The encryption keys are in the same data directory, so **protect that directory and its backups like a password**.
+- The GitHub App can read code and comment on pull requests. It has no permission to push or merge, and Gander never approves a pull request.
+- Pull request text is untrusted, and a pull request can try to talk the model into a good review. Gander tells the model to ignore instructions in the code and gives it no tools, so the worst case is a misleading comment. Do not use reviews as your only merge gate.
+- On a public repository anyone can open a pull request, and each review costs tokens. Turn on **Collaborators only** for the repository to limit that.
+
+To report a vulnerability, use [GitHub's private reporting](https://github.com/asofianidis/gander/security/advisories/new).
+
+## Backups and upgrades
+
+Everything is in the `gander-data` volume. Stop the container before copying it.
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+The database is upgraded on start.
+
+## Development
+
+You need the .NET 10 SDK and Node 24.
+
+```bash
+dotnet run --project src/Gander.Api   # API on http://localhost:5080
+cd web && npm install && npm run dev  # Admin app on http://localhost:5173
+```
+
+```bash
+dotnet test                  # Backend tests, against an in-memory GitHub
+cd web && npm run check      # Lint, test and build the frontend
+```
+
+| Path | Contents |
+| --- | --- |
+| `src/Gander.Api/Reviews` | Queue, prompt building, diff parsing and posting |
+| `src/Gander.Api/Ai` | Provider clients |
+| `src/Gander.Api/GitHub` | GitHub App, webhooks and repository sync |
+| `src/Gander.Api/Analytics` | Dashboard data and reaction sync |
+| `web/src` | React admin app |
+
+After changing an entity, add a migration with `dotnet tool restore && dotnet ef migrations add NAME --project src/Gander.Api -o Data/Migrations`.
+
+## License
+
+[MIT](LICENSE)

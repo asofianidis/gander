@@ -23,7 +23,7 @@ public class ReviewQueue(GanderDb db, ReviewSignal signal)
     {
         if (!repo.Enabled || pull.State != "open") return null;
         if (pull.Draft && !repo.ReviewDrafts) return null;
-        if (pull.User.Type == "Bot" && !repo.ReviewBots) return null;
+        if (pull.User?.Type == "Bot" && !repo.ReviewBots) return null;
         if (repo.CollaboratorsOnly && !IsCollaborator(pull.AuthorAssociation)) return null;
 
         await Lock.WaitAsync(ct);
@@ -65,7 +65,7 @@ public class ReviewQueue(GanderDb db, ReviewSignal signal)
             RepositoryId = repo.Id,
             PrNumber = pull.Number,
             PrTitle = pull.Title,
-            PrAuthor = pull.User.Login,
+            PrAuthor = pull.Author,
             PrUrl = pull.HtmlUrl,
             HeadSha = pull.Head.Sha,
             Additions = pull.Additions,
