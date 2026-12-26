@@ -45,6 +45,9 @@ namespace Gander.Api.Data.Migrations
                     b.Property<string>("EncryptedSessionToken")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("FallbackProviderId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsDefault")
                         .HasColumnType("INTEGER");
 
@@ -538,6 +541,9 @@ namespace Gander.Api.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Error")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FallbackReason")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("FilesReviewed")

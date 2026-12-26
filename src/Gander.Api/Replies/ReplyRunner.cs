@@ -44,27 +44,37 @@ public class ReplyRunner(
         var pull = await github.GetPullAsync(repo, review.PrNumber, ct);
         var file = await github.GetFileAsync(repo, finding.Path, pull.Head.Sha, ct);
         if (file?.Length > MaxFileChars) file = null;
-        var (client, provider, model) = await models.ForAsync(repo.ProviderId, repo.Model, ct);
         var conversation = thread.Where(c => c.Id != root && c.Id <= comment.Id).Select(c => (IsOurs(c) ? "You" : c.User?.Login ?? "ghost", c.Body.Replace(Marker, "").Trim()));
-        AiReply answer;
-        try { answer = await client.CompleteAsync(new AiRequest(model, ReplyPrompt.System, ReplyPrompt.BuildUser(finding, file, conversation), ReplyPrompt.Schema, provider.Effort), ct); }
-        catch (AiException e) when (e.Billed is not null)
-        {
-            await CountAsync(e.Billed);
-            throw;
-        }
-        await CountAsync(answer);
-
+        var question = ReplyPrompt.BuildUser(finding, file, conversation);
+        var chosen = await models.ForAsync(repo.ProviderId, repo.Model, ct);
         ModelReply parsed;
-        try { parsed = ReplyPrompt.Parse(answer.Text); }
-        catch (JsonException e) { throw new AiException($"{model} did not answer in the expected format.", e); }
+        try { parsed = await AskAsync(chosen); }
+        catch (AiException e) when (chosen.Provider.FallbackProviderId is not null)
+        {
+            log.LogWarning(e, "{Provider} could not answer a reply, asking its backup", chosen.Provider.Name);
+            parsed = await AskAsync((await models.FallbackAsync(chosen.Provider, ct))!.Value);
+        }
 
         await github.ReplyToReviewCommentAsync(repo, review.PrNumber, root, $"{ReviewComment.Clean(parsed.Reply.Trim())}\n\n{Marker}", ct);
         if (finding.State == FindingState.Open && parsed.Verdict != ReplyVerdict.Keep)
             await SetStateAsync(parsed.Verdict == ReplyVerdict.Fixed ? FindingState.Fixed : FindingState.Dismissed, parsed.Verdict == ReplyVerdict.Fixed ? pull.Head.Sha : null);
 
+        async Task<ModelReply> AskAsync((IAiClient Client, AiProvider Provider, string Model) with)
+        {
+            AiReply answer;
+            try { answer = await with.Client.CompleteAsync(new AiRequest(with.Model, ReplyPrompt.System, question, ReplyPrompt.Schema, with.Provider.Effort), ct); }
+            catch (AiException e) when (e.Billed is not null)
+            {
+                await CountAsync(with.Model, e.Billed);
+                throw;
+            }
+            await CountAsync(with.Model, answer);
+            try { return ReplyPrompt.Parse(answer.Text); }
+            catch (JsonException e) { throw new AiException($"{with.Model} did not answer in the expected format.", e); }
+        }
+
         // Counted with the review the finding came from, so the dashboard and the budget include it.
-        async Task CountAsync(AiReply billed)
+        async Task CountAsync(string model, AiReply billed)
         {
             var (_, cost) = await models.PriceAsync(model, billed, ct);
             await db.Reviews.Where(r => r.Id == review.Id).ExecuteUpdateAsync(s => s

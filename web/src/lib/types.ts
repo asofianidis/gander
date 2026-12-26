@@ -99,6 +99,7 @@ export interface Provider {
   region: string | null
   baseUrl: string | null
   effort: string | null
+  fallbackProviderId: number | null
 }
 
 export interface ProviderInput {
@@ -112,6 +113,7 @@ export interface ProviderInput {
   region: string
   baseUrl: string
   effort: string
+  fallbackProviderId: number | null
 }
 
 export interface ModelInfo {
@@ -205,6 +207,7 @@ export interface ReviewDetail {
   /** Who asked for it, here or on GitHub. */
   requestedBy: string | null
   droppedFindings: string[]
+  fallbackReason: string | null
   findings: Finding[]
   /** Still open from earlier reviews of the same pull request. */
   earlierFindings: Finding[]
