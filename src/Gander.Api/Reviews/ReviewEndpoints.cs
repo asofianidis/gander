@@ -34,10 +34,15 @@ public static class ReviewEndpoints
 
     public static void MapReviews(this RouteGroupBuilder api)
     {
-        api.MapGet("/reviews", async (Access access, int? repositoryId, string? status, string? risk, string? search, int? page) =>
+        api.MapGet("/reviews", async (Access access, int? repositoryId, string? owner, string? status, string? risk, string? search, int? page) =>
         {
             var query = access.Reviews.AsNoTracking().Where(r => r.ComparisonId == null);
             if (repositoryId is not null) query = query.Where(r => r.RepositoryId == repositoryId);
+            if (!string.IsNullOrEmpty(owner))
+            {
+                var owned = access.Repositories.OwnedBy(owner);
+                query = query.Where(r => owned.Any(x => x.Id == r.RepositoryId));
+            }
             if (ParseEnum<ReviewStatus>(status) is { } s) query = query.Where(r => r.Status == s);
             if (ParseEnum<RiskLevel>(risk) is { } k) query = query.Where(r => r.Risk == k);
             if (!string.IsNullOrWhiteSpace(search))

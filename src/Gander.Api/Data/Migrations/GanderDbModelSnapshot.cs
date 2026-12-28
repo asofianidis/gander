@@ -215,6 +215,9 @@ namespace Gander.Api.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AppId")
+                        .IsUnique();
+
                     b.ToTable("GitHubApps");
                 });
 
@@ -235,6 +238,9 @@ namespace Gander.Api.Data.Migrations
                     b.Property<string>("AvatarUrl")
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("GitHubAppId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("GitHubId")
                         .HasColumnType("INTEGER");
 
@@ -246,6 +252,8 @@ namespace Gander.Api.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("GitHubAppId");
 
                     b.HasIndex("GitHubId")
                         .IsUnique();
@@ -802,6 +810,17 @@ namespace Gander.Api.Data.Migrations
                     b.Navigation("Review");
                 });
 
+            modelBuilder.Entity("Gander.Api.Data.Installation", b =>
+                {
+                    b.HasOne("Gander.Api.Data.GitHubApp", "GitHubApp")
+                        .WithMany("Installations")
+                        .HasForeignKey("GitHubAppId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GitHubApp");
+                });
+
             modelBuilder.Entity("Gander.Api.Data.PromptVersion", b =>
                 {
                     b.HasOne("Gander.Api.Data.Prompt", null)
@@ -909,6 +928,11 @@ namespace Gander.Api.Data.Migrations
             modelBuilder.Entity("Gander.Api.Data.Finding", b =>
                 {
                     b.Navigation("Replies");
+                });
+
+            modelBuilder.Entity("Gander.Api.Data.GitHubApp", b =>
+                {
+                    b.Navigation("Installations");
                 });
 
             modelBuilder.Entity("Gander.Api.Data.Installation", b =>

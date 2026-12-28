@@ -6,6 +6,7 @@ import { useSession } from '../components/session'
 import { Badge, Button, ButtonLink, Card, Dialog, ErrorNote, Field, Input, Loaded, PageHeader, Select, Toggle } from '../components/ui'
 import { api, queries } from '../lib/api'
 import { formatCost } from '../lib/format'
+import { ownerOf, ownersOf } from '../lib/owners'
 import type { AlertSettings, ModelPrice, Role, Settings, User } from '../lib/types'
 
 export function SettingsPage() {
@@ -106,7 +107,10 @@ function EditPerson({ user, onClose }: { user: User; onClose: () => void }) {
     },
   })
   const reset = useMutation({ mutationFn: (body: object) => api.post(`/users/${user.id}/password`, body) })
-  const pick = (id: number, on: boolean) => setIds((current) => (on ? [...(current ?? []), id] : (current ?? []).filter((x) => x !== id)))
+  const pick = (changed: number[], on: boolean) => setIds((current) => {
+    const others = (current ?? []).filter((x) => !changed.includes(x))
+    return on ? [...others, ...changed] : others
+  })
 
   return (
     <Dialog title={user.name} onClose={onClose}>
@@ -123,12 +127,25 @@ function EditPerson({ user, onClose }: { user: User; onClose: () => void }) {
                 {(all) => (
                   <fieldset className="max-h-48 space-y-1 overflow-y-auto rounded-md border border-line p-2">
                     <legend className="sr-only">Repositories they can see</legend>
-                    {all.map((r) => (
-                      <label key={r.id} className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 hover:bg-sunken">
-                        <input type="checkbox" className="accent-ink" checked={ids.includes(r.id)} onChange={(e) => pick(r.id, e.target.checked)} />
-                        <span className="truncate">{r.fullName}</span>
-                      </label>
-                    ))}
+                    {ownersOf(all).map((owner, _, owners) => {
+                      const owned = all.filter((r) => ownerOf(r) === owner)
+                      return (
+                        <div key={owner} className="space-y-1">
+                          {owners.length > 1 && (
+                            <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 font-medium hover:bg-sunken">
+                              <input type="checkbox" className="accent-ink" checked={owned.every((r) => ids.includes(r.id))} onChange={(e) => pick(owned.map((r) => r.id), e.target.checked)} />
+                              <span className="truncate">Everything in {owner} now</span>
+                            </label>
+                          )}
+                          {owned.map((r) => (
+                            <label key={r.id} className={`flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 hover:bg-sunken ${owners.length > 1 ? 'ml-5' : ''}`}>
+                              <input type="checkbox" className="accent-ink" checked={ids.includes(r.id)} onChange={(e) => pick([r.id], e.target.checked)} />
+                              <span className="truncate">{r.fullName}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )
+                    })}
                   </fieldset>
                 )}
               </Loaded>

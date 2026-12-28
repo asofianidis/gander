@@ -52,6 +52,7 @@ public class GanderDb(DbContextOptions<GanderDb> options) : DbContext(options)
             e.Property(s => s.AlertOnFailure).HasDefaultValue(true).HasSentinel(true);
             e.Property(s => s.AlertOnBudget).HasDefaultValue(true).HasSentinel(true);
         });
+        model.Entity<GitHubApp>().HasIndex(a => a.AppId).IsUnique();
         model.Entity<Installation>().HasIndex(i => i.GitHubId).IsUnique();
         model.Entity<ModelPrice>().HasIndex(p => p.Model).IsUnique();
         model.Entity<PromptVersion>().HasIndex(v => new { v.PromptId, v.Version }).IsUnique();

@@ -32,8 +32,20 @@ public class CheckRuns(GanderDb db, GitHubClient github, IMemoryCache cache, ILo
         {
             var (conclusion, title) = await ConcludeAsync(review, ct);
             var summary = ReviewComment.Clean(review.Summary ?? title);
-            if (review.CheckRunId is { } id) await github.CompleteCheckRunAsync(review.Repository, id, conclusion, title, summary, ct);
-            else review.CheckRunId = await github.CreateCheckRunAsync(review.Repository, review.HeadSha, review.PrNumber, await UrlAsync(review, ct), ct, (conclusion, title, summary));
+            if (review.CheckRunId is { } id)
+            {
+                try
+                {
+                    await github.CompleteCheckRunAsync(review.Repository, id, conclusion, title, summary, ct);
+                    return;
+                }
+                catch (GitHubException e) when (e.Status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound && !e.Transient)
+                {
+                    // Only the app that made a check can change it, and another one may have taken over the repository since.
+                    log.LogInformation("Review {ReviewId}: GitHub refused to change the check, so making a new one", review.Id);
+                }
+            }
+            review.CheckRunId = await github.CreateCheckRunAsync(review.Repository, review.HeadSha, review.PrNumber, await UrlAsync(review, ct), ct, (conclusion, title, summary));
         }, ct);
         review.CheckPending = !reported;
         await db.SaveChangesAsync(CancellationToken.None);

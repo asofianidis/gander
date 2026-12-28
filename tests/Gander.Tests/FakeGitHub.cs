@@ -18,6 +18,15 @@ public class FakeGitHub
     public static readonly string PrivateKey = CreateKey();
 
     public List<GhRepository> Repositories { get; } = [new(100, "acme/widgets", true, "main")];
+
+    /// <summary>What apps other than number 1 can see. Each has one installation, numbered ten times the app.</summary>
+    public Dictionary<long, List<GhRepository>> OtherApps { get; } = [];
+
+    /// <summary>Apps GitHub no longer knows.</summary>
+    public HashSet<long> DeletedApps { get; } = [];
+
+    /// <summary>The installation that posted each review.</summary>
+    public ConcurrentQueue<string> ReviewTokens { get; } = new();
     public ConcurrentDictionary<int, GhPull> Pulls { get; } = new();
     public ConcurrentDictionary<int, List<GhFile>> Files { get; } = new();
     public ConcurrentDictionary<string, string> Contents { get; } = new();
@@ -41,6 +50,12 @@ public class FakeGitHub
 
     /// <summary>Commit and conclusion of each check run, in order. Null while in progress.</summary>
     public List<(string Sha, string? Conclusion, string? Title)> Checks { get; } = [];
+
+    /// <summary>The installation that made each check run.</summary>
+    private readonly List<string> _checkOwners = [];
+
+    /// <summary>Called while a sync is asking for repositories.</summary>
+    public Func<Task>? OnListRepositories { get; set; }
 
     public bool ChecksDown { get; set; }
 
@@ -68,11 +83,12 @@ public class FakeGitHub
         return pull;
     }
 
-    public static HttpRequestMessage Webhook(string eventName, object payload, string secret = WebhookSecret)
+    public static HttpRequestMessage Webhook(string eventName, object payload, string secret = WebhookSecret, long? appId = null)
     {
         var body = JsonSerializer.SerializeToUtf8Bytes(payload, GitHubClient.Json);
         var request = new HttpRequestMessage(HttpMethod.Post, GitHubEndpoints.WebhookPath) { Content = new ByteArrayContent(body) };
         request.Headers.Add("X-GitHub-Event", eventName);
+        if (appId is not null) request.Headers.Add("X-GitHub-Hook-Installation-Target-ID", appId.ToString());
         request.Headers.Add("X-Hub-Signature-256",
             "sha256=" + Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), body)));
         return request;
@@ -104,10 +120,21 @@ public class FakeGitHub
             Match m;
             if (path.StartsWith("/app-manifests/"))
                 return Ok(new GhAppCredentials(7, "gander-x", "Gander x", Owner, "https://github.com/apps/gander-x", PrivateKey, WebhookSecret));
-            if (path == "/app") return Ok(new GhAppInfo(1, "gander-test", "Gander test", Owner, "https://github.com/apps/gander-test"));
-            if (path == "/app/installations") return Ok(new[] { new GhInstallation(10, Owner, null, hub.Permissions, hub.Events) });
-            if (path.EndsWith("/access_tokens")) return Ok(new GhToken("tok", DateTime.UtcNow.AddHours(1)));
-            if (path == "/installation/repositories") return Ok(new GhInstallationRepositories(hub.Repositories));
+            var token = request.Headers.Authorization?.Parameter ?? "";
+            if (path == "/app" || path.StartsWith("/app/"))
+            {
+                var appId = AppId(token);
+                if (hub.DeletedApps.Contains(appId)) return Error(HttpStatusCode.Unauthorized, "Integration not found");
+                if (path == "/app") return Ok(new GhAppInfo(appId, $"gander-{appId}", $"Gander {appId}", OwnerOf(appId), $"https://github.com/apps/gander-{appId}"));
+                if (path == "/app/installations") return Ok(new[] { new GhInstallation(appId * 10, OwnerOf(appId), null, hub.Permissions, hub.Events) });
+                // As on GitHub, an app cannot act as another app's installation.
+                return path == $"/app/installations/{appId * 10}/access_tokens" ? Ok(new GhToken($"tok-{appId * 10}", DateTime.UtcNow.AddHours(1))) : Error(HttpStatusCode.NotFound, "Not Found");
+            }
+            if (path == "/installation/repositories")
+            {
+                if (hub.OnListRepositories is { } listing) await listing();
+                return Ok(new GhInstallationRepositories(token == "tok-10" ? hub.Repositories : hub.OtherApps[long.Parse(token[4..]) / 10]));
+            }
             if (path.EndsWith("/reactions"))
             {
                 hub.Reactions.Enqueue((await request.Content!.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("content").GetString()!);
@@ -138,6 +165,7 @@ public class FakeGitHub
                         if (hub.RejectInlineComments && review.Comments.Count > 0)
                             return Error(HttpStatusCode.UnprocessableEntity, "Line could not be resolved");
                         hub.Reviews.Enqueue(review);
+                        hub.ReviewTokens.Enqueue(token);
                         foreach (var c in review.Comments)
                             hub.Comments.Enqueue(new GhPostedComment(1000 + hub.Comments.Count, c.Body, new GhReactions(0, 0)));
                         hub.OnReviewStored?.Invoke();
@@ -166,9 +194,11 @@ public class FakeGitHub
                         var done = run.GetProperty("status").GetString() == "completed";
                         hub.Checks.Add((run.GetProperty("head_sha").GetString()!, done ? run.GetProperty("conclusion").GetString() : null,
                             done ? run.GetProperty("output").GetProperty("title").GetString() : null));
+                        hub._checkOwners.Add(token);
                         return Ok(new GhCheckRun(hub.Checks.Count));
                     }
                     var index = int.Parse(m.Groups[1].Value) - 1;
+                    if (hub._checkOwners[index] != token) return Error(HttpStatusCode.Forbidden, "Invalid app_id");
                     hub.Checks[index] = (hub.Checks[index].Sha, run.GetProperty("conclusion").GetString(), run.GetProperty("output").GetProperty("title").GetString());
                     return Ok(new { id = 1 });
                 }
@@ -209,6 +239,9 @@ public class FakeGitHub
             return Error(HttpStatusCode.NotFound, $"Unexpected request: {path}");
         }
 
+        /// <summary>The app a signed request says it is from.</summary>
+        private static long AppId(string jwt) => long.Parse(JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(jwt.Split('.')[1])).RootElement.GetProperty("iss").GetString()!);
+        private static GhAccount OwnerOf(long appId) => appId == 1 ? Owner : new("globex", "Organization", null);
         private static GhAccount Owner => new("acme", "Organization", null);
         private static HttpResponseMessage Ok(object value) => new() { Content = JsonContent.Create(value, value.GetType(), options: GitHubClient.Json) };
         private static HttpResponseMessage Error(HttpStatusCode status, string message) =>

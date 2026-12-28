@@ -1,6 +1,6 @@
 # Connecting GitHub
 
-Gander works through a GitHub App that belongs to you. Nobody else can use it, and it only sees the repositories you choose.
+Gander works through a GitHub App that belongs to you. Nobody else can use it, and it only sees the repositories you choose. One instance can work with [several apps](#several-organizations), such as one for each organization.
 
 ## Create the app
 
@@ -28,6 +28,19 @@ The link to GitHub works for one hour. After GitHub creates the app, press **Ins
 
 It cannot push, merge or approve.
 
+## Several organizations
+
+A private app only works for the account that owns it. To review another organization's repositories with the same instance, press **Connect another app** on the **GitHub** page, enter that organization and install the new app there. There is no limit, and every app uses the same webhook address.
+
+- **Each app is on its own.** It has its own key and webhook secret, and can only act on its own repositories. Syncing one still works when another fails.
+- **Filter by organization** on the overview and the pages for reviews and repositories. The filter shows up once there are repositories from more than one.
+- **A repository that two apps can see** is reviewed by the first one that found it. If that one is disconnected, deleted on GitHub or loses access, the other takes over at the next sync.
+
+AI providers, prompts, the defaults for new repositories, the budget for everything, alerts and the schedule for checking are shared. A repository can have its own provider, prompt and budget.
+
+> [!IMPORTANT]
+> Members who can see every repository also see those of an organization you add later. If the organizations should not see each other's code, first limit each member under **Settings**. Admins always see everything. If they need separate admins, run separate instances.
+
 ## Public or private address
 
 | | Public HTTPS address | Localhost or a private network |
@@ -47,8 +60,9 @@ With a public address, Gander also looks for pull requests it missed when it sta
 
 1. Put Gander behind HTTPS. See [Behind a reverse proxy](operations.md#behind-a-reverse-proxy).
 2. Open Gander at the new address.
-3. On the **GitHub** page, press **Disconnect**, then connect again with the new address and install the new app.
-4. Delete the old app on GitHub.
+3. On the **GitHub** page, press **Disconnect** on every app, then connect each one again with the new address and install the new apps.
+4. Delete the old apps on GitHub.
+5. If **Check on a schedule** is still on in Settings, turn it off.
 
 Settings and history are kept.
 
@@ -78,4 +92,4 @@ Set `GANDER_GITHUB__APIURL` and `GANDER_GITHUB__WEBURL` before connecting. See [
 
 ## Disconnect
 
-**Disconnect** stops reviews and keeps your settings and history. The app stays on GitHub until you delete it there.
+**Disconnect** stops reviews of that app's repositories and keeps your settings and history. The app stays on GitHub until you delete it there.

@@ -42,3 +42,14 @@ public class Access(GanderDb db, IHttpContextAccessor http)
         if (!await Reviews.AnyAsync(r => r.Id == id, ct)) throw UserFacingException.NotFound("Review");
     }
 }
+
+public static class RepositoryQueries
+{
+    /// <summary>Narrows down to one organization or person. By name, so that it includes repositories no app can see anymore.</summary>
+    public static IQueryable<Repository> OwnedBy(this IQueryable<Repository> repositories, string? owner)
+    {
+        if (string.IsNullOrEmpty(owner)) return repositories;
+        var prefix = owner + "/";
+        return repositories.Where(r => r.FullName.StartsWith(prefix));
+    }
+}

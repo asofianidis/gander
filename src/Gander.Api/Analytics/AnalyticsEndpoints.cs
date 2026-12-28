@@ -23,14 +23,15 @@ public record AnalyticsReport(
 public static class AnalyticsEndpoints
 {
     public static void MapAnalytics(this RouteGroupBuilder api) =>
-        api.MapGet("/analytics", async (Access access, GanderDb db, int? days, int? repositoryId, CancellationToken ct) =>
+        api.MapGet("/analytics", async (Access access, GanderDb db, int? days, int? repositoryId, string? owner, CancellationToken ct) =>
         {
             var length = Math.Clamp(days ?? 30, 1, 365);
             // Whole UTC days, ending today, compared with the same number of days before that.
             var from = DateTime.UtcNow.Date.AddDays(1 - length);
             var previousFrom = from.AddDays(-length);
 
-            var reviews = access.Reviews.AsNoTracking().Where(r => r.QueuedAt >= previousFrom && (repositoryId == null || r.RepositoryId == repositoryId));
+            var repositories = access.Repositories.OwnedBy(owner).Where(r => repositoryId == null || r.Id == repositoryId);
+            var reviews = db.Reviews.AsNoTracking().Where(r => r.QueuedAt >= previousFrom && repositories.Any(x => x.Id == r.RepositoryId));
             var rows = await reviews.Select(r => new Row(
                 r.Id, r.RepositoryId, r.Repository.FullName, r.PrNumber, r.Status, r.DryRun, r.Risk, r.Model, r.PromptId,
                 r.Prompt!.Name, r.PromptVersion, r.QueuedAt, r.StartedAt, r.CompletedAt, r.InputTokens, r.OutputTokens, r.CostUsd)).ToListAsync(ct);
@@ -39,7 +40,7 @@ public static class AnalyticsEndpoints
 
             var merged = await (
                 from p in db.PullStates.AsNoTracking()
-                where p.MergedAt >= @from && (repositoryId == null || p.RepositoryId == repositoryId) && access.Repositories.Any(r => r.Id == p.RepositoryId)
+                where p.MergedAt >= @from && repositories.Any(r => r.Id == p.RepositoryId)
                 from f in db.Findings.Serious()
                 where f.Review.RepositoryId == p.RepositoryId && f.Review.PrNumber == p.PrNumber
                 select new { p.Id, p.Repository.FullName, p.PrNumber, p.MergedAt, f.ReviewId, f.Review.PrTitle, f.Severity }).ToListAsync(ct);

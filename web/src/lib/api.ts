@@ -47,6 +47,7 @@ export const queryClient = new QueryClient({
 })
 
 export interface ReviewFilters {
+  owner?: string
   repositoryId?: string
   status?: string
   risk?: string
@@ -99,7 +100,7 @@ export const queries = {
       queryFn: () => api.get<ReviewDetail>(`/reviews/${id}`),
       refetchInterval: (query) => (query.state.data && isActive(query.state.data.review) ? 2000 : false),
     }),
-  analytics: (filters: { days: string; repositoryId?: string }) =>
+  analytics: (filters: { days: string; owner?: string; repositoryId?: string }) =>
     queryOptions({
       queryKey: ['analytics', filters],
       queryFn: () => api.get<Analytics>(`/analytics${toQuery(filters)}`),

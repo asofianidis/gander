@@ -32,16 +32,20 @@ export interface AuthStatus {
 }
 
 export interface GitHubStatus {
-  app: {
-    appId: number
-    name: string
-    slug: string
-    ownerLogin: string
-    htmlUrl: string
-    webhookActive: boolean
-    createdAt: string
-    installUrl: string
-  } | null
+  apps: GitHubApp[]
+}
+
+export interface GitHubApp {
+  id: number
+  /** GitHub's own number for the app. */
+  appId: number
+  name: string
+  slug: string
+  ownerLogin: string
+  htmlUrl: string
+  webhookActive: boolean
+  createdAt: string
+  installUrl: string
   installations: {
     id: number
     accountLogin: string

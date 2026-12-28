@@ -45,7 +45,7 @@ public class AuditTests
         var member = await MemberAsync(app, admin, []);
         Assert.Equal(HttpStatusCode.Forbidden, (await member.GetAsync("/api/audit")).StatusCode);
         Assert.Equal("m@example.com", Assert.Single((await member.GetFromJsonAsync<JsonElement>("/api/users")).EnumerateArray()).GetProperty("email").GetString());
-        Assert.Empty((await member.GetFromJsonAsync<JsonElement>("/api/github")).GetProperty("installations").EnumerateArray());
+        Assert.Empty((await member.GetFromJsonAsync<JsonElement>("/api/github")).GetProperty("apps").EnumerateArray());
         Assert.DoesNotContain("internal.test", await member.GetStringAsync("/api/providers"));
         Assert.Contains("internal.test", await admin.GetStringAsync("/api/providers"));
     }

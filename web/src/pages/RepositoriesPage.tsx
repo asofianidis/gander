@@ -2,10 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Lock, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { OwnerSelect } from '../components/OwnerSelect'
 import { useSession } from '../components/session'
 import { Badge, Button, ButtonLink, EmptyState, ErrorNote, Input, Loaded, PageHeader, Toggle } from '../components/ui'
 import { api, queries } from '../lib/api'
 import { formatAgo, plural } from '../lib/format'
+import { ownerOf } from '../lib/owners'
 import type { Repository } from '../lib/types'
 
 export function RepositoriesPage() {
@@ -13,10 +15,13 @@ export function RepositoriesPage() {
   const client = useQueryClient()
   const repositories = useQuery(queries.repositories)
   const github = useQuery(queries.github)
+  const apps = github.data?.apps ?? []
   const [search, setSearch] = useState('')
+  const [owner, setOwner] = useState('')
   const sync = useMutation({
     mutationFn: () => api.post('/github/sync'),
-    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: ['repositories'] }), client.invalidateQueries({ queryKey: ['github'] })]),
+    // Also after an error, because the apps that did not fail are up to date.
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: ['repositories'] }), client.invalidateQueries({ queryKey: ['github'] })]),
   })
   const toggle = useMutation({
     mutationFn: ({ repo, enabled }: { repo: Repository; enabled: boolean }) => api.put(`/repositories/${repo.id}`, { ...repo.settings, enabled }),
@@ -37,11 +42,13 @@ export function RepositoriesPage() {
       <PageHeader
         title="Repositories"
         description="New pull requests are reviewed in the repositories you turn on."
-        actions={isAdmin && github.data?.app && (
+        actions={isAdmin && apps.length > 0 && (
           <>
             <Button pending={sync.isPending} onClick={() => sync.mutate()}>{!sync.isPending && <RefreshCw className="size-4" aria-hidden />}Sync</Button>
             <ButtonLink to="/repositories/defaults">Defaults</ButtonLink>
-            <a href={github.data.app.installUrl} className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3.5 font-medium hover:bg-sunken">Manage access</a>
+            {apps.length === 1
+              ? <a href={apps[0].installUrl} className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3.5 font-medium hover:bg-sunken">Manage access</a>
+              : <ButtonLink to="/github">Manage access</ButtonLink>}
           </>
         )}
       />
@@ -57,13 +64,15 @@ export function RepositoriesPage() {
               </div>
             )
           const shown = all
-            .filter((r) => r.fullName.toLowerCase().includes(search.toLowerCase()) && (r.accessible || r.reviewCount > 0))
+            .filter((r) => (!owner || ownerOf(r) === owner) && r.fullName.toLowerCase().includes(search.toLowerCase()) && (r.accessible || r.reviewCount > 0))
             .toSorted((a, b) => Number(b.settings.enabled) - Number(a.settings.enabled))
           const selectable = shown.filter((r) => r.accessible).map((r) => r.id)
           return (
             <>
               <div className="mb-4 flex flex-wrap items-center gap-2">
                 <Input type="search" aria-label="Search repositories" placeholder="Search" className="!w-64" value={search} onChange={(e) => setSearch(e.target.value)} />
+                {/* What is selected may be out of view after this, and the buttons would still change it. */}
+                <OwnerSelect repositories={all} value={owner} onChange={(value) => { setOwner(value); setSelected([]) }} />
                 {isAdmin && selectable.length > 0 && (
                   <label className="flex cursor-pointer items-center gap-2 px-2">
                     <input type="checkbox" className="accent-ink" checked={selectable.every((id) => selected.includes(id))} onChange={(e) => setSelected(e.target.checked ? selectable : [])} />

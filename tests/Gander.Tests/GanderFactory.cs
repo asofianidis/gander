@@ -45,8 +45,12 @@ public class GanderFactory : WebApplicationFactory<Program>
 
     /// <summary>Connects the fake app, which has one installation with one repository.</summary>
     public async Task ConnectGitHubAsync(HttpClient admin) =>
-        (await admin.PostAsJsonAsync("/api/github/app",
+        (await admin.PostAsJsonAsync("/api/github/apps",
             new { appId = 1, privateKey = FakeGitHub.PrivateKey, webhookSecret = FakeGitHub.WebhookSecret })).EnsureSuccessStatusCode();
+
+    /// <summary>Connects one of <see cref="FakeGitHub.OtherApps"/>.</summary>
+    public static Task<HttpResponseMessage> ConnectOtherAppAsync(HttpClient admin, long appId, string? webhookSecret) =>
+        admin.PostAsJsonAsync("/api/github/apps", new { appId, privateKey = FakeGitHub.PrivateKey, webhookSecret });
 
     public async Task<HttpClient> CreateAdminAsync()
     {

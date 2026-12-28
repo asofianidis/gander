@@ -29,8 +29,10 @@ public class GitHubTests
 
         await admin.GetAsync("/api/github/callback?code=abc" + action.Query.Replace('?', '&'));
         var status = await admin.GetFromJsonAsync<JsonElement>("/api/github");
-        Assert.Equal("gander-x", status.GetProperty("app").GetProperty("slug").GetString());
-        Assert.True(status.GetProperty("app").GetProperty("webhookActive").GetBoolean());
+        var connected = Assert.Single(status.GetProperty("apps").EnumerateArray());
+        Assert.Equal("gander-x", connected.GetProperty("slug").GetString());
+        Assert.True(connected.GetProperty("webhookActive").GetBoolean());
+        Assert.Equal("https://gander.example.com", await app.WithDbAsync(async db => (await db.Settings.SingleAsync()).PublicUrl));
     }
 
     [Fact]
@@ -48,9 +50,13 @@ public class GitHubTests
         await using var app = new GanderFactory();
         var admin = await app.CreateAdminAsync();
         var response = await admin.PostAsJsonAsync("/api/github/manifest", new { publicUrl = "http://localhost:8080" });
-        var manifest = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("manifest");
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var manifest = json.GetProperty("manifest");
         Assert.False(manifest.TryGetProperty("hook_attributes", out _));
-        Assert.True(await app.WithDbAsync(async db => (await db.Settings.SingleAsync()).PollingEnabled));
+        // Nothing changes until the app exists.
+        Assert.Equal((null, false), await app.WithDbAsync(async db => await db.Settings.Select(s => new ValueTuple<string?, bool>(s.PublicUrl, s.PollingEnabled)).SingleAsync()));
+        await admin.GetAsync("/api/github/callback?code=abc" + new Uri(json.GetProperty("action").GetString()!).Query.Replace('?', '&'));
+        Assert.Equal(("http://localhost:8080", true), await app.WithDbAsync(async db => await db.Settings.Select(s => new ValueTuple<string?, bool>(s.PublicUrl, s.PollingEnabled)).SingleAsync()));
     }
 
     [Theory]

@@ -21,7 +21,7 @@ public class GitHubException(HttpStatusCode status, string message) : Exception(
         || (status == HttpStatusCode.Forbidden && Message.Contains("rate limit", StringComparison.OrdinalIgnoreCase));
 }
 
-/// <summary>Talks to GitHub as this instance's app, or as one of its installations.</summary>
+/// <summary>Talks to GitHub as one of this instance's apps, or as one of their installations.</summary>
 public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets, IMemoryCache cache, IConfiguration config)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -50,12 +50,12 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
         catch (GitHubException e) { throw new UserFacingException($"GitHub rejected those credentials: {e.Message}"); }
     }
 
-    public async Task<List<GhInstallation>> ListInstallationsAsync(CancellationToken ct) =>
-        await PageAsync<List<GhInstallation>, GhInstallation>("app/installations", await AppJwtAsync(ct), x => x, ct);
+    public async Task<List<GhInstallation>> ListInstallationsAsync(GitHubApp app, CancellationToken ct) =>
+        await PageAsync<List<GhInstallation>, GhInstallation>("app/installations", AppJwt(app), x => x, ct);
 
-    public async Task<List<GhRepository>> ListRepositoriesAsync(long installationId, CancellationToken ct) =>
+    public async Task<List<GhRepository>> ListRepositoriesAsync(GitHubApp app, long installationId, CancellationToken ct) =>
         await PageAsync<GhInstallationRepositories, GhRepository>("installation/repositories",
-            await InstallationTokenAsync(installationId, ct), x => x.Repositories, ct);
+            await InstallationTokenAsync(installationId, app, ct), x => x.Repositories, ct);
 
     public async Task<GhPull> GetPullAsync(Repository repo, int number, CancellationToken ct) =>
         await SendAsync<GhPull>(HttpMethod.Get, $"repos/{repo.FullName}/pulls/{number}", null, await TokenAsync(repo, ct), ct);
@@ -241,26 +241,24 @@ public class GitHubClient(HttpClient http, GanderDb db, SecretProtector secrets,
         static string Base64Url(ReadOnlySpan<byte> bytes) => System.Buffers.Text.Base64Url.EncodeToString(bytes);
     }
 
-    private async Task<string> AppJwtAsync(CancellationToken ct)
-    {
-        var app = await db.GitHubApps.AsNoTracking().SingleOrDefaultAsync(ct)
-            ?? throw new UserFacingException("Connect a GitHub App first.");
-        return CreateJwt(app.AppId, secrets.Unprotect(app.EncryptedPrivateKey));
-    }
+    private string AppJwt(GitHubApp app) => CreateJwt(app.AppId, secrets.Unprotect(app.EncryptedPrivateKey));
 
     private async Task<string> TokenAsync(Repository repo, CancellationToken ct)
     {
         var installation = repo.Installation
             ?? await db.Installations.AsNoTracking().SingleOrDefaultAsync(i => i.Id == repo.InstallationId, ct)
             ?? throw new UserFacingException($"The GitHub App no longer has access to {repo.FullName}.");
-        return await InstallationTokenAsync(installation.GitHubId, ct);
+        return await InstallationTokenAsync(installation.GitHubId, null, ct);
     }
 
-    private async Task<string> InstallationTokenAsync(long installationId, CancellationToken ct)
+    /// <param name="app">The app that was installed. Null looks it up, which only works once the installation is stored.</param>
+    private async Task<string> InstallationTokenAsync(long installationId, GitHubApp? app, CancellationToken ct)
     {
         var key = $"github-token:{installationId}";
         if (cache.TryGetValue(key, out string? cached)) return cached!;
-        var token = await SendAsync<GhToken>(HttpMethod.Post, $"app/installations/{installationId}/access_tokens", null, await AppJwtAsync(ct), ct);
+        app ??= await db.GitHubApps.AsNoTracking().SingleOrDefaultAsync(a => a.Installations.Any(i => i.GitHubId == installationId), ct)
+            ?? throw new UserFacingException("The GitHub App for this repository is no longer connected.");
+        var token = await SendAsync<GhToken>(HttpMethod.Post, $"app/installations/{installationId}/access_tokens", null, AppJwt(app), ct);
         // Tokens last an hour. Renew early so one cannot expire in the middle of a review.
         var lifetime = token.ExpiresAt.ToUniversalTime() - DateTime.UtcNow - TimeSpan.FromMinutes(10);
         if (lifetime > TimeSpan.Zero) cache.Set(key, token.Token, lifetime);
