@@ -66,7 +66,7 @@ public class InstanceSettings
     public string? LastBudgetAlert { get; set; }
 }
 
-/// <summary>The GitHub App this instance acts as. There is at most one.</summary>
+/// <summary>A GitHub App this instance acts as. There can be several, usually one for each organization.</summary>
 public class GitHubApp
 {
     public int Id { get; set; }
@@ -79,11 +79,14 @@ public class GitHubApp
     public string? EncryptedWebhookSecret { get; set; }
     public bool WebhookActive { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public List<Installation> Installations { get; set; } = [];
 }
 
 public class Installation
 {
     public int Id { get; set; }
+    public int GitHubAppId { get; set; }
+    public GitHubApp GitHubApp { get; set; } = null!;
     public long GitHubId { get; set; }
     public required string AccountLogin { get; set; }
     public required string AccountType { get; set; }

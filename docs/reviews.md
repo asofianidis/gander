@@ -2,7 +2,7 @@
 
 ## Overview
 
-The overview shows how reviews are going, for a period and a repository you choose.
+The overview shows how reviews are going, for a period and a repository you choose. With repositories from several organizations, you can also choose one of those.
 
 ![The overview with numbers, charts and tables](screenshots/overview.webp)
 
@@ -14,7 +14,7 @@ The overview shows how reviews are going, for a period and a repository you choo
 
 ## All reviews
 
-**Reviews** lists every review, newest first. Search by title, author or number, or filter by repository, status and risk.
+**Reviews** lists every review, newest first. Search by title, author or number, or filter by organization, repository, status and risk.
 
 ![The list of reviews](screenshots/reviews.webp)
 

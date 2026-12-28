@@ -114,7 +114,7 @@ public class ReviewRunner(
             if (previous == ReviewStatus.Failed) return; // Once is enough while the cause is the same.
 
             // The reason can name accounts or servers, so it stays in the app.
-            var commands = await db.GitHubApps.AnyAsync(a => a.WebhookActive, ct);
+            var commands = await db.Repositories.AnyAsync(r => r.Id == review.RepositoryId && r.Installation!.GitHubApp.WebhookActive, ct);
             await github.CommentAsync(review.Repository, review.PrNumber,
                 $"Gander could not review {ReviewComment.ShortSha(review)}, so **nothing here has been checked**. An admin can see the reason in Gander."
                 + (commands ? " Comment `/gander review` to try again." : ""), ct);

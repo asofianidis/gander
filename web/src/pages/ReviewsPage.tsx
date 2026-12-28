@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type SubmitEvent, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
+import { OwnerSelect } from '../components/OwnerSelect'
 import { FindingCounts, ReviewBadges } from '../components/review'
 import { useSession } from '../components/session'
 import { Button, Dialog, EmptyState, ErrorNote, Field, Input, Loaded, PageHeader, Select, Toggle } from '../components/ui'
 import { api, queries } from '../lib/api'
 import { capitalize, formatAgo, formatCost, plural } from '../lib/format'
+import { ownerOf } from '../lib/owners'
 
 export function ReviewsPage() {
   const { canReview } = useSession()
@@ -14,7 +16,7 @@ export function ReviewsPage() {
   const get = (key: string) => params.get(key) ?? ''
   const page = Number(get('page') || 1)
   const reviews = useQuery(queries.reviews({
-    repositoryId: get('repository'), status: get('status'), risk: get('risk'), search: get('search'), page: get('page'),
+    owner: get('owner'), repositoryId: get('repository'), status: get('status'), risk: get('risk'), search: get('search'), page: get('page'),
   }))
   const repositories = useQuery(queries.repositories)
 
@@ -23,18 +25,20 @@ export function ReviewsPage() {
       if (value) p.set(key, value)
       else p.delete(key)
       if (key !== 'page') p.delete('page')
+      if (key === 'owner') p.delete('repository')
       return p
     }, { replace: key === 'search' })
-  const filtered = ['repository', 'status', 'risk', 'search'].some(get)
+  const filtered = ['owner', 'repository', 'status', 'risk', 'search'].some(get)
 
   return (
     <>
       <PageHeader title="Reviews" actions={canReview && <Button variant="primary" onClick={() => setStarting(true)}>Review a pull request</Button>} />
       <div className="mb-4 flex flex-wrap gap-2">
         <Input type="search" aria-label="Search" placeholder="Title, author or number" className="!w-56" value={get('search')} onChange={(e) => set('search', e.target.value)} />
+        <OwnerSelect repositories={repositories.data} value={get('owner')} onChange={(owner) => set('owner', owner)} />
         <Select aria-label="Repository" className="!w-auto max-w-56" value={get('repository')} onChange={(e) => set('repository', e.target.value)}>
           <option value="">All repositories</option>
-          {repositories.data?.filter((r) => r.reviewCount > 0).map((r) => <option key={r.id} value={r.id}>{r.fullName}</option>)}
+          {repositories.data?.filter((r) => r.reviewCount > 0 && (!get('owner') || ownerOf(r) === get('owner'))).map((r) => <option key={r.id} value={r.id}>{r.fullName}</option>)}
         </Select>
         <Select aria-label="Status" className="!w-auto" value={get('status')} onChange={(e) => set('status', e.target.value)}>
           <option value="">Any status</option>

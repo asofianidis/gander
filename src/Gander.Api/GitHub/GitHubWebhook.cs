@@ -31,14 +31,28 @@ public static class GitHubWebhook
         app.MapPost(GitHubEndpoints.WebhookPath, async (HttpRequest request, GanderDb db, SecretProtector secrets,
             GitHubConnection connection, ReviewQueue queue, GitHubClient github, ReplySignal replies, CheckRuns checks, PullTracker pulls, ILogger<GitHubClient> log) =>
         {
-            var gitHubApp = await db.GitHubApps.AsNoTracking().SingleOrDefaultAsync();
-            if (gitHubApp?.EncryptedWebhookSecret is null) return Results.NotFound();
+            var apps = await db.GitHubApps.AsNoTracking().Where(a => a.EncryptedWebhookSecret != null).ToListAsync();
+            if (apps.Count == 0) return Results.NotFound();
 
             using var buffer = new MemoryStream();
             await request.Body.CopyToAsync(buffer);
             var body = buffer.ToArray();
-            if (!IsSignatureValid(body, secrets.Unprotect(gitHubApp.EncryptedWebhookSecret), request.Headers["X-Hub-Signature-256"]))
-                return Results.Unauthorized();
+            // All apps share this address. GitHub says which one is calling, but only the signature proves it.
+            var claimed = request.Headers["X-GitHub-Hook-Installation-Target-ID"].ToString();
+            var sender = apps.OrderByDescending(a => a.AppId.ToString() == claimed)
+                .FirstOrDefault(a => IsSignedBy(a));
+            if (sender is null) return Results.Unauthorized();
+
+            bool IsSignedBy(GitHubApp candidate)
+            {
+                try { return IsSignatureValid(body, secrets.Unprotect(candidate.EncryptedWebhookSecret!), request.Headers["X-Hub-Signature-256"]); }
+                catch (CryptographicException e)
+                {
+                    // Must not keep the other apps from being heard.
+                    log.LogWarning(e, "The webhook secret of the GitHub App {App} cannot be read", candidate.Name);
+                    return false;
+                }
+            }
 
             var payload = JsonSerializer.Deserialize<GhWebhookPayload>(body, GitHubClient.Json)!;
             switch (request.Headers["X-GitHub-Event"].ToString())
@@ -51,7 +65,7 @@ public static class GitHubWebhook
 
                 case "pull_request" when payload.Action is ("opened" or "reopened" or "synchronize" or "ready_for_review")
                                          && payload.PullRequest is not null:
-                    if (await FindRepositoryAsync(db, payload) is { } repo)
+                    if (await FindRepositoryAsync(db, sender, payload) is { } repo)
                     {
                         if (payload.Action == "reopened") await pulls.UpdateAsync(repo, payload.PullRequest, CancellationToken.None);
                         await queue.EnqueueAutomaticAsync(repo, payload.PullRequest, CancellationToken.None);
@@ -59,12 +73,12 @@ public static class GitHubWebhook
                     break;
 
                 case "pull_request" when payload is { Action: "closed", PullRequest: { } closed }:
-                    if (await FindRepositoryAsync(db, payload) is { } closedIn) await pulls.UpdateAsync(closedIn, closed, CancellationToken.None);
+                    if (await FindRepositoryAsync(db, sender, payload) is { } closedIn) await pulls.UpdateAsync(closedIn, closed, CancellationToken.None);
                     break;
 
                 // Somebody with write access pressed "Re-run" on GitHub.
                 case "check_run" or "check_suite" when payload.Action == "rerequested" && (payload.CheckRun ?? payload.CheckSuite) is { } check:
-                    if (await FindRepositoryAsync(db, payload) is { Enabled: true } checkedRepo && await FindPullAsync(db, checkedRepo, check) is { } number)
+                    if (await FindRepositoryAsync(db, sender, payload) is { Enabled: true } checkedRepo && await FindPullAsync(db, checkedRepo, check) is { } number)
                     {
                         var pull = await github.GetPullAsync(checkedRepo, number, CancellationToken.None);
                         if (pull.State == "open") await queue.EnqueueRequestedAsync(checkedRepo, pull, ReviewTrigger.Command, false, null, payload.Sender?.Login, CancellationToken.None);
@@ -72,13 +86,13 @@ public static class GitHubWebhook
                     break;
 
                 case "merge_group" when payload is { Action: "checks_requested", MergeGroup: { } group }:
-                    if (await FindRepositoryAsync(db, payload) is { Enabled: true } queued) await checks.PassQueueAsync(queued, group.HeadSha, CancellationToken.None);
+                    if (await FindRepositoryAsync(db, sender, payload) is { Enabled: true } queued) await checks.PassQueueAsync(queued, group.HeadSha, CancellationToken.None);
                     break;
 
                 case "issue_comment" when payload is { Action: "created", Comment: { } comment, Issue: { PullRequest: not null } issue }
                                           && comment.User?.Type != "Bot" && ParseCommand(comment.Body) is { } command
                                           && ReviewQueue.IsCollaborator(comment.AuthorAssociation):
-                    if (await FindRepositoryAsync(db, payload) is { Enabled: true } target)
+                    if (await FindRepositoryAsync(db, sender, payload) is { Enabled: true } target)
                     {
                         var who = comment.User?.Login;
                         switch (command)
@@ -105,7 +119,7 @@ public static class GitHubWebhook
 
             if (request.Headers["X-GitHub-Event"] == "pull_request_review_comment" && payload is { Action: "created", Comment: { InReplyToId: { } root } answer }
                 && answer.User?.Type != "Bot" && ReviewQueue.IsCollaborator(answer.AuthorAssociation)
-                && await FindRepositoryAsync(db, payload) is { Enabled: true, ReplyToComments: true } discussed
+                && await FindRepositoryAsync(db, sender, payload) is { Enabled: true, ReplyToComments: true } discussed
                 && await db.Findings.Where(f => f.GitHubCommentId == root && f.Review.RepositoryId == discussed.Id && f.Review.TextRemovedAt == null).Select(f => (int?)f.Id).FirstOrDefaultAsync() is { } findingId
                 && !await db.ThreadReplies.AnyAsync(r => r.GitHubCommentId == answer.Id))
             {
@@ -130,10 +144,11 @@ public static class GitHubWebhook
         : check.PullRequests?.FirstOrDefault()?.Number
             ?? await db.Reviews.Where(r => r.RepositoryId == repo.Id && r.HeadSha == check.HeadSha && !r.DryRun).Select(r => (int?)r.PrNumber).FirstOrDefaultAsync();
 
-    private static Task<Repository?> FindRepositoryAsync(GanderDb db, GhWebhookPayload payload)
+    /// <summary>Finds the repository only if the app that sent the webhook is the one that reviews it, so no app can act on another's.</summary>
+    private static Task<Repository?> FindRepositoryAsync(GanderDb db, GitHubApp sender, GhWebhookPayload payload)
     {
         var id = payload.Repository?.Id;
-        return db.Repositories.Include(r => r.Installation).SingleOrDefaultAsync(r => r.GitHubId == id);
+        return db.Repositories.Include(r => r.Installation).SingleOrDefaultAsync(r => r.GitHubId == id && r.Installation!.GitHubAppId == sender.Id);
     }
 
     public static bool IsSignatureValid(byte[] body, string secret, string? header)

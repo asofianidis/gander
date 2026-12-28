@@ -28,8 +28,8 @@ export function fill(path) {
   db.exec('begin')
   const [anthropic, bedrock] = db.prepare('select Id from Providers order by Id').all().map((p) => p.Id)
 
-  insert('GitHubApps', { AppId: 1, Slug: 'gander-4f2a1c', Name: 'Gander 4f2a1c', OwnerLogin: 'acme', HtmlUrl: 'https://github.com/apps/gander-4f2a1c', EncryptedPrivateKey: 'none', WebhookActive: 1, CreatedAt: at(80 * day) })
-  const installation = insert('Installations', { GitHubId: 1, AccountLogin: 'acme', AccountType: 'Organization' })
+  const app = insert('GitHubApps', { AppId: 1, Slug: 'gander-4f2a1c', Name: 'Gander 4f2a1c', OwnerLogin: 'acme', HtmlUrl: 'https://github.com/apps/gander-4f2a1c', EncryptedPrivateKey: 'none', WebhookActive: 1, CreatedAt: at(80 * day) })
+  const installation = insert('Installations', { GitHubAppId: app, GitHubId: 1, AccountLogin: 'acme', AccountType: 'Organization' })
 
   const prompt = (name, description, versions, ago) => {
     const id = insert('Prompts', { Name: name, Description: description, CurrentVersion: versions.length, CreatedAt: at(ago + 30 * day), UpdatedAt: at(ago) })

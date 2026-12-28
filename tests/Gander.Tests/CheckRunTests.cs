@@ -73,7 +73,7 @@ public class CheckRunTests
         Assert.Empty(app.GitHub.Checks);
         Assert.Single(app.GitHub.Reviews);
         var status = await admin.GetFromJsonAsync<JsonElement>("/api/github");
-        Assert.Equal("Checks: Read and write", status.GetProperty("installations")[0].GetProperty("missingAccess").GetString());
+        Assert.Equal("Checks: Read and write", status.GetProperty("apps")[0].GetProperty("installations")[0].GetProperty("missingAccess").GetString());
     }
 
     [Fact]

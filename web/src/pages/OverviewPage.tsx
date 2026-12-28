@@ -2,24 +2,28 @@ import { useQuery } from '@tanstack/react-query'
 import { Check, ChevronRight } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { DailyBars, RankedBars } from '../components/charts'
+import { OwnerSelect } from '../components/OwnerSelect'
 import { useSession } from '../components/session'
 import { Card, Loaded, PageHeader, Select, Table } from '../components/ui'
 import { queries } from '../lib/api'
 import { capitalize, change, formatAgo, formatCost, formatDuration, formatNumber, helpfulRate, percent, plural } from '../lib/format'
+import { ownerOf } from '../lib/owners'
 import { severities } from '../lib/types'
 
 export function OverviewPage() {
   const [params, setParams] = useSearchParams()
   const days = params.get('days') ?? '30'
+  const owner = params.get('owner') ?? ''
   const repositoryId = params.get('repository') ?? ''
   const { isAdmin } = useSession()
-  const analytics = useQuery(queries.analytics({ days, repositoryId }))
+  const analytics = useQuery(queries.analytics({ days, owner, repositoryId }))
   const repositories = useQuery(queries.repositories)
 
   const set = (key: string, value: string) =>
     setParams((p) => {
       if (value) p.set(key, value)
       else p.delete(key)
+      if (key === 'owner') p.delete('repository')
       return p
     })
 
@@ -34,9 +38,10 @@ export function OverviewPage() {
           <option value="90">Last 90 days</option>
           <option value="365">Last year</option>
         </Select>
+        <OwnerSelect repositories={repositories.data} value={owner} onChange={(value) => set('owner', value)} />
         <Select aria-label="Repository" className="!w-auto max-w-64" value={repositoryId} onChange={(e) => set('repository', e.target.value)}>
           <option value="">All repositories</option>
-          {repositories.data?.filter((r) => r.reviewCount > 0 || r.settings.enabled).map((r) => <option key={r.id} value={r.id}>{r.fullName}</option>)}
+          {repositories.data?.filter((r) => (r.reviewCount > 0 || r.settings.enabled) && (!owner || ownerOf(r) === owner)).map((r) => <option key={r.id} value={r.id}>{r.fullName}</option>)}
         </Select>
       </div>
 
@@ -164,8 +169,8 @@ function SetupChecklist() {
   if (!github.data || !providers.data || !repositories.data) return null
 
   const steps = [
-    { done: !!github.data.app, label: 'Connect GitHub', hint: 'Create a GitHub App owned by you or your organization.', to: '/github' },
-    { done: github.data.installations.length > 0, label: 'Install the app', hint: 'Choose which repositories it can see.', to: '/github' },
+    { done: github.data.apps.length > 0, label: 'Connect GitHub', hint: 'Create a GitHub App owned by you or your organization.', to: '/github' },
+    { done: github.data.apps.some((a) => a.installations.length > 0), label: 'Install the app', hint: 'Choose which repositories it can see.', to: '/github' },
     { done: providers.data.length > 0, label: 'Add an AI provider', hint: 'Use an Anthropic, OpenAI or AWS Bedrock account.', to: '/providers' },
     { done: repositories.data.some((r) => r.settings.enabled && r.accessible), label: 'Turn on a repository', hint: 'New pull requests there get reviewed.', to: '/repositories' },
   ]

@@ -1,6 +1,6 @@
 # Repositories
 
-**Repositories** lists everything the GitHub App can see. Switch on the ones you want reviewed. Turning one on does not review pull requests that are already open.
+**Repositories** lists everything your GitHub Apps can see. Switch on the ones you want reviewed. Turning one on does not review pull requests that are already open.
 
 ![The list of repositories](screenshots/repositories.webp)
 

@@ -3,6 +3,7 @@ using Gander.Api.Auth;
 using Gander.Api.Data;
 using Gander.Api.Infrastructure;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gander.Api.GitHub;
@@ -20,12 +21,26 @@ public static class GitHubEndpoints
 
         group.MapGet("", async (GanderDb db, Access access, IConfiguration config) =>
         {
-            var app = await db.GitHubApps.AsNoTracking().SingleOrDefaultAsync();
             var webUrl = WebUrl(config);
+            // Somebody who may only see one organization's repositories does not get to see which others there are.
+            var installations = db.Installations.Where(i => access.IsAdmin || access.Repositories.Any(r => r.InstallationId == i.Id));
+            var visible = await installations.AsNoTracking().OrderBy(i => i.AccountLogin).Select(i => new
+            {
+                i.Id,
+                i.GitHubAppId,
+                i.AccountLogin,
+                i.AccountType,
+                i.AvatarUrl,
+                i.Suspended,
+                i.MissingAccess,
+                repositoryCount = access.Repositories.Count(r => r.InstallationId == i.Id),
+            }).ToListAsync();
+            var apps = await db.GitHubApps.AsNoTracking().Where(a => access.IsAdmin || installations.Any(i => i.GitHubAppId == a.Id)).OrderBy(a => a.Id).ToListAsync();
             return new
             {
-                app = app is null ? null : new
+                apps = apps.Select(app => new
                 {
+                    app.Id,
                     app.AppId,
                     app.Name,
                     app.Slug,
@@ -34,34 +49,19 @@ public static class GitHubEndpoints
                     app.WebhookActive,
                     app.CreatedAt,
                     installUrl = $"{webUrl}/{(webUrl == "https://github.com" ? "apps" : "github-apps")}/{app.Slug}/installations/new",
-                },
-                installations = await db.Installations.Where(i => access.IsAdmin || access.Repositories.Any(r => r.InstallationId == i.Id)).OrderBy(i => i.AccountLogin).Select(i => new
-                {
-                    i.Id,
-                    i.AccountLogin,
-                    i.AccountType,
-                    i.AvatarUrl,
-                    i.Suspended,
-                    i.MissingAccess,
-                    repositoryCount = access.Repositories.Count(r => r.InstallationId == i.Id),
-                }).ToListAsync(),
+                    installations = visible.Where(i => i.GitHubAppId == app.Id),
+                }),
             };
         });
 
         // Step 1 of GitHub's manifest flow: the browser posts this manifest to GitHub, which creates the app.
-        group.MapPost("/manifest", async (ManifestRequest req, GanderDb db, IConfiguration config,
+        group.MapPost("/manifest", (ManifestRequest req, IConfiguration config,
             IDataProtectionProvider protection, ClaimsPrincipal user) =>
         {
             if (!Uri.TryCreate(req.PublicUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
                 throw new UserFacingException("Enter the full URL of this instance, including https://.");
             var baseUrl = uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
             var reachable = IsPublic(uri);
-
-            var settings = await db.Settings.SingleAsync();
-            settings.PublicUrl = baseUrl;
-            // GitHub cannot deliver webhooks to a private address, so look for changes ourselves.
-            settings.PollingEnabled = !reachable;
-            await db.SaveChangesAsync();
 
             var manifest = new Dictionary<string, object>
             {
@@ -79,7 +79,7 @@ public static class GitHubEndpoints
                 manifest["default_events"] = new[] { "pull_request", "pull_request_review_comment", "issue_comment", "repository", "merge_group" };
             }
 
-            var state = StateProtector(protection).Protect($"{user.UserId()}:{(reachable ? 1 : 0)}", TimeSpan.FromHours(1));
+            var state = StateProtector(protection).Protect($"{user.UserId()}:{(reachable ? 1 : 0)}:{baseUrl}", TimeSpan.FromHours(1));
             var path = string.IsNullOrWhiteSpace(req.Organization)
                 ? "settings/apps/new"
                 : $"organizations/{Uri.EscapeDataString(req.Organization.Trim())}/settings/apps/new";
@@ -87,18 +87,24 @@ public static class GitHubEndpoints
         }).WithMetadata(new Audited("Started connecting a GitHub App"));
 
         // Step 2: GitHub sends the browser back with a one-time code for the new app's credentials.
-        group.MapGet("/callback", async (string? code, string? state, GitHubClient github, GitHubConnection connection,
+        group.MapGet("/callback", async (string? code, string? state, GanderDb db, GitHubClient github, GitHubConnection connection,
             IDataProtectionProvider protection, ClaimsPrincipal user, ILogger<GitHubClient> log, CancellationToken ct) =>
         {
             string[] parts;
-            try { parts = StateProtector(protection).Unprotect(state ?? "").Split(':'); }
+            try { parts = StateProtector(protection).Unprotect(state ?? "").Split(':', 3); }
             catch (System.Security.Cryptography.CryptographicException) { return Failed("The setup link expired. Start again."); }
-            if (parts[0] != user.UserId().ToString() || !user.IsInRole(nameof(UserRole.Admin)) || string.IsNullOrEmpty(code))
+            if (parts.Length < 3 || parts[0] != user.UserId().ToString() || !user.IsInRole(nameof(UserRole.Admin)) || string.IsNullOrEmpty(code))
                 return Failed("The setup link does not belong to this session. Start again.");
 
             try
             {
                 var app = await github.ConvertManifestAsync(code, ct);
+                // Saved along with the app, so that giving up on GitHub's side changes nothing for the apps already here.
+                var settings = await db.Settings.SingleAsync(ct);
+                settings.PublicUrl = parts[2];
+                // GitHub cannot deliver webhooks to a private address, so look for changes ourselves.
+                // An app that is already connected may depend on that, so another one with webhooks does not turn it off.
+                settings.PollingEnabled = parts[1] != "1" || (settings.PollingEnabled && await db.GitHubApps.AnyAsync(ct));
                 await connection.SaveAppAsync(new GhAppInfo(app.Id, app.Slug, app.Name, app.Owner, app.HtmlUrl),
                     app.Pem, app.WebhookSecret, parts[1] == "1", ct);
                 return Results.Redirect("/github?connected=1");
@@ -110,37 +116,46 @@ public static class GitHubEndpoints
             }
         });
 
-        group.MapGet("/installed", async (GitHubConnection connection, ILogger<GitHubClient> log, CancellationToken ct) =>
+        group.MapGet("/installed", async ([FromQuery(Name = "installation_id")] long? installationId, GanderDb db, Access access,
+            GitHubConnection connection, ILogger<GitHubClient> log, CancellationToken ct) =>
         {
-            try { await connection.SyncAsync(ct); }
-            catch (Exception e) when (e is GitHubException or HttpRequestException or UserFacingException)
+            try
+            {
+                var failures = await connection.SyncAsync(ct);
+                // Trouble with another app does not mean that installing this one failed.
+                if (await db.Installations.Where(i => i.GitHubId == installationId).Select(i => (int?)i.GitHubAppId).SingleOrDefaultAsync(ct) is { } installed)
+                    failures = failures.FindAll(f => f.AppId == installed);
+                if (failures.Count == 0) return Results.Redirect("/repositories");
+                // The details name apps that members may not know about.
+                return Failed(access.IsAdmin ? Describe(failures) : "Could not sync with GitHub. Ask an admin about it.");
+            }
+            catch (UserFacingException e)
             {
                 log.LogWarning(e, "Syncing after installation failed");
                 return Failed(e.Message);
             }
-            return Results.Redirect("/repositories");
         });
 
-        group.MapPost("/app", async (ManualAppRequest req, GitHubClient github, GitHubConnection connection, CancellationToken ct) =>
+        group.MapPost("/apps", async (ManualAppRequest req, GitHubClient github, GitHubConnection connection, CancellationToken ct) =>
         {
             var info = await github.VerifyAppAsync(req.AppId, req.PrivateKey, ct);
-            await connection.SaveAppAsync(info, req.PrivateKey, req.WebhookSecret, !string.IsNullOrEmpty(req.WebhookSecret), ct);
-            await connection.SyncAsync(ct);
+            var app = await connection.SaveAppAsync(info, req.PrivateKey, req.WebhookSecret, !string.IsNullOrEmpty(req.WebhookSecret), ct);
+            // Trouble with another app is not a reason to say that connecting this one failed.
+            if ((await connection.SyncAsync(ct)).Find(f => f.AppId == app.Id) is { } failure) throw new UserFacingException(failure.Message, 502);
             return Results.NoContent();
         }).WithMetadata(new Audited("Connected a GitHub App"));
 
         group.MapPost("/sync", async (GitHubConnection connection, CancellationToken ct) =>
         {
-            try { await connection.SyncAsync(ct); }
-            catch (GitHubException e) { throw new UserFacingException(e.Message, 502); }
+            if (await connection.SyncAsync(ct) is { Count: > 0 } failures) throw new UserFacingException(Describe(failures), 502);
             return Results.NoContent();
         });
 
-        group.MapDelete("/app", async (GitHubConnection connection, CancellationToken ct) =>
+        group.MapDelete("/apps/{id:int}", async (int id, GitHubConnection connection, CancellationToken ct) =>
         {
-            await connection.DisconnectAsync(ct);
+            await connection.DisconnectAsync(id, ct);
             return Results.NoContent();
-        }).WithMetadata(new Audited("Disconnected the GitHub App"));
+        }).WithMetadata(new Audited("Disconnected the GitHub App {0}", (db, id) => db.GitHubApps.Where(a => a.Id == id).Select(a => a.Name)));
     }
 
     public static bool IsPublic(Uri uri)
@@ -156,6 +171,8 @@ public static class GitHubEndpoints
 
     private static ITimeLimitedDataProtector StateProtector(IDataProtectionProvider provider) =>
         provider.CreateProtector("Gander.GitHubSetup").ToTimeLimitedDataProtector();
+
+    private static string Describe(List<SyncFailure> failures) => string.Join(" ", failures.Select(f => f.Message));
 
     private static IResult Failed(string message) => Results.Redirect($"/github?error={Uri.EscapeDataString(message)}");
 }
