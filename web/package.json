@@ -11,8 +11,8 @@
     "check": "npm run lint && npm run test && npm run build"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.108.10",
-    "lucide-react": "^1.96.0",
+    "@tanstack/react-query": "^5.109.0",
+    "lucide-react": "^1.97.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
@@ -28,8 +28,8 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "jsdom": "^29.1.1",
-    "oxlint": "^1.98.0",
+    "jsdom": "^31.3.0",
+    "oxlint": "^1.100.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.1.2",
     "vite": "^8.4.5",
